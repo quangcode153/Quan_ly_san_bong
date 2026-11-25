@@ -88,7 +88,13 @@ public class PosActionDialog : Form
         _allCourts = allCourts ?? new List<CourtGridRowDto>();
 
         InitializeComponent();
-        LoadInitialBookingData();
+        InitializeBookingDataSync();
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        await LoadServicesFromApiAsync();
     }
 
     private void InitializeComponent()
@@ -730,27 +736,10 @@ public class PosActionDialog : Form
     // NẠP DỮ LIỆU BAN ĐẦU & TÍNH TOÁN
     // =========================================================================
 
-    private async void LoadInitialBookingData()
+    private void InitializeBookingDataSync()
     {
-        // 1. Tải danh mục dịch vụ từ Backend (hoặc fallback)
-        try
-        {
-            _availableServices = await BranchAdminApiService.GetServicesAsync(UserSession.BranchId);
-        }
-        catch
-        {
-            _availableServices = GetFallbackServices();
-        }
-
-        if (_availableServices == null || _availableServices.Count == 0)
-            _availableServices = GetFallbackServices();
-
-        _cboServices.Items.Clear();
-        foreach (var svc in _availableServices)
-        {
-            _cboServices.Items.Add($"{svc.Name} ({svc.Price:N0} đ / {svc.Unit})");
-        }
-        if (_cboServices.Items.Count > 0) _cboServices.SelectedIndex = 0;
+        // 1. Nạp danh mục dịch vụ fallback ngay lập tức để UI sẵn sàng đồng bộ
+        PopulateServicesComboBox(GetFallbackServices());
 
         // 2. Nạp danh sách sân đích cho Tab Đổi sân
         _cboTargetCourt.Items.Clear();
@@ -809,6 +798,35 @@ public class PosActionDialog : Form
         }
 
         UpdateCheckoutCalculation();
+    }
+
+    private async Task LoadServicesFromApiAsync()
+    {
+        try
+        {
+            var services = await BranchAdminApiService.GetServicesAsync(UserSession.BranchId);
+            if (IsDisposed || Disposing || _cboServices.IsDisposed) return;
+
+            if (services != null && services.Count > 0)
+            {
+                PopulateServicesComboBox(services);
+            }
+        }
+        catch
+        {
+            // Giữ nguyên danh mục dịch vụ fallback đã nạp đồng bộ khi Backend offline
+        }
+    }
+
+    private void PopulateServicesComboBox(List<ServiceItemDto> services)
+    {
+        _availableServices = services;
+        _cboServices.Items.Clear();
+        foreach (var svc in _availableServices)
+        {
+            _cboServices.Items.Add($"{svc.Name} ({svc.Price:N0} đ / {svc.Unit})");
+        }
+        if (_cboServices.Items.Count > 0) _cboServices.SelectedIndex = 0;
     }
 
     private List<ServiceItemDto> GetFallbackServices()
@@ -969,9 +987,14 @@ public class PosActionDialog : Form
 
             await PosApiService.CheckInAsync(req);
         }
+        catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
+        {
+            MessageBox.Show(ex.Message, "Từ chối Check-in", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         catch
         {
-            // Backend offline fallback - cho phép nghiệm thu suôn sẻ
+            // Backend offline fallback - cho phép nghiệm thu suôn sẻ khi mất kết nối mạng
         }
         finally
         {
@@ -1005,9 +1028,13 @@ public class PosActionDialog : Form
         decimal finalDue = Math.Max(0, totalAmount - deposit);
 
         decimal.TryParse(_txtCashGiven.Text.Replace(",", "").Replace(".", "").Trim(), out decimal cashGiven);
-        if (cashGiven < finalDue && _cboPaymentMethod.SelectedIndex == 0)
+        if (_cboPaymentMethod.SelectedIndex == 0 && cashGiven < finalDue)
         {
-            cashGiven = finalDue;
+            Cursor = Cursors.Default;
+            _btnConfirmCheckout.Enabled = true;
+            MessageBox.Show($"Số tiền khách đưa ({cashGiven:N0} VNĐ) chưa đủ để thanh toán số dư còn lại ({finalDue:N0} VNĐ).",
+                "Thiếu tiền thanh toán", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
         }
 
         var invoice = new InvoiceDto
@@ -1047,6 +1074,11 @@ public class PosActionDialog : Form
             };
 
             await PosApiService.CheckoutAsync(req);
+        }
+        catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
+        {
+            MessageBox.Show(ex.Message, "Từ chối Thanh toán", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
         }
         catch
         {
@@ -1130,6 +1162,11 @@ public class PosActionDialog : Form
         try
         {
             await BookingApiService.CancelBookingAsync(_initialCell?.BookingId ?? 1, reason);
+        }
+        catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
+        {
+            MessageBox.Show(ex.Message, "Từ chối Hủy Ca", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
         }
         catch
         {
