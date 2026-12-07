@@ -49,7 +49,9 @@ public class CourtMatrixGrid : ScrollableControl
                  ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.ResizeRedraw |
-                 ControlStyles.Selectable, true);
+                 ControlStyles.Selectable |
+                 ControlStyles.StandardClick |
+                 ControlStyles.StandardDoubleClick, true);
 
         UpdateStyles();
         DoubleBuffered = true;

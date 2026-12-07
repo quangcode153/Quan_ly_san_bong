@@ -67,6 +67,7 @@ public partial class MainForm : Form
 
     // Network & Realtime Services
     private CourtRealtimeClient? _courtRealtimeClient;
+    private bool _isBackendHttpOnline = false;
 
     // Current State
     private int _currentNavigationIndex = 0; // 0: Dashboard, 1: Schedule, 2: Bookings, 3: Settings
@@ -91,13 +92,50 @@ public partial class MainForm : Form
         _fullMatrixData = GenerateMockData(DateTime.Today);
         ApplyCourtMatrixFilter();
         NavigateTo(0); // Mặc định mở Dashboard
+        ApplyRolePermissions();
+
+        KeyPreview = true;
+        KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.F1)
+            {
+                e.Handled = true;
+                if (_currentNavigationIndex == 1 && _txtSearchCourt != null)
+                    _txtSearchCourt.Focus();
+                else if (_currentNavigationIndex == 2 && _txtSearchBookings != null)
+                    _txtSearchBookings.Focus();
+            }
+        };
     }
 
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        await CheckBackendHealthAsync();
         await LoadMatrixDataAsync();
         await InitializeRealtimeAsync();
+    }
+
+    private async Task CheckBackendHealthAsync()
+    {
+        try
+        {
+            string baseRoot = NetworkConfig.BaseApiUrl.Replace("/api", "", StringComparison.OrdinalIgnoreCase).TrimEnd('/');
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var response = await http.GetAsync($"{baseRoot}/swagger/v1/swagger.json");
+            _isBackendHttpOnline = true;
+        }
+        catch
+        {
+            _isBackendHttpOnline = false;
+        }
+
+        if (IsDisposed || Disposing) return;
+
+        if (_isBackendHttpOnline)
+            _badgeShiftStatus.SetStatus("Available", "Online");
+        else
+            _badgeShiftStatus.SetStatus("Maintenance", "Offline");
     }
 
     private void HandleSessionExpired()
@@ -139,7 +177,7 @@ public partial class MainForm : Form
         {
             _badgeShiftStatus.SetStatus("Available", "Online");
         }
-        else
+        else if (!_isBackendHttpOnline)
         {
             _badgeShiftStatus.SetStatus("Maintenance", "Offline");
         }
@@ -433,6 +471,7 @@ public partial class MainForm : Form
         };
         _btnRefresh.Click += async (s, e) =>
         {
+            await CheckBackendHealthAsync();
             await LoadMatrixDataAsync();
             await LoadBookingsDataAsync();
             MessageBox.Show("Dữ liệu ca sân và thống kê vừa được đồng bộ thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -459,6 +498,35 @@ public partial class MainForm : Form
 
         rightContainer.Controls.AddRange(new Control[] { _btnRefresh, _lblUserShift, _badgeShiftStatus });
 
+        if (UserSession.IsDevMode)
+        {
+            var btnSwitchRoleDev = new ModernButton
+            {
+                Text = "Đổi Role (Dev)",
+                IconChar = IconChar.UserShield,
+                IconSize = 14,
+                BackgroundColor = UITheme.LightBackground,
+                HoverColor = UITheme.HoverBackground,
+                BorderColor = UITheme.BorderColor,
+                BorderSize = 1f,
+                ForeColor = UITheme.TextPrimary,
+                IconColor = UITheme.PrimaryDark,
+                Size = new Size(DpiHelper.Scale(120, factor), DpiHelper.Scale(28, factor)),
+                CornerRadius = 6,
+                Font = new Font("Segoe UI Semibold", Math.Max(7.8f, 8.2f * factor), FontStyle.Bold),
+                Margin = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), 0, 0),
+                UseMnemonic = false
+            };
+            btnSwitchRoleDev.Click += (s, e) =>
+            {
+                UserSession.Role = UserSession.Role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                    ? "Receptionist"
+                    : "Admin";
+                ApplyRolePermissions();
+            };
+            rightContainer.Controls.Add(btnSwitchRoleDev);
+        }
+
         // Bên Trái: Tiêu đề trang & Breadcrumb
         var titleContainer = new Panel
         {
@@ -473,7 +541,10 @@ public partial class MainForm : Form
             ForeColor = UITheme.TextPrimary,
             Font = new Font("Segoe UI", Math.Max(12f, 13.5f * factor), FontStyle.Bold),
             Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(12, factor)),
-            AutoSize = true
+            Size = new Size(DpiHelper.Scale(480, factor), DpiHelper.Scale(28, factor)),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            AutoSize = false,
+            AutoEllipsis = true
         };
 
         _lblHeaderSubtitle = new Label
@@ -1195,6 +1266,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(14, factor), 0)
         };
         _txtSearchBookings.SearchSubmitted += (s, q) => FilterBookingsGrid();
+        _txtSearchBookings.TextChanged += (s, e) => FilterBookingsGrid();
 
         leftFilterFlow.Controls.AddRange(new Control[] { lblDate, _dtpBookingsDate, lblStatus, _cboBookingStatusFilter, _txtSearchBookings });
 
@@ -1704,10 +1776,36 @@ public partial class MainForm : Form
     {
         var allCourts = _fullMatrixData?.Rows ?? new List<CourtGridRowDto>();
         using var dlg = new PosActionDialog(cell, row, slot, initialTab, allCourts);
-        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.HasDataChanged)
+        dlg.ShowDialog(this);
+        if (dlg.HasDataChanged)
         {
             ApplyCourtMatrixFilter();
             _ = LoadBookingsDataAsync();
+        }
+    }
+
+    private void ApplyRolePermissions()
+    {
+        bool isReceptionist = UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) ||
+                              UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase);
+
+        if (_btnNavSettings != null)
+        {
+            _btnNavSettings.Visible = !isReceptionist;
+        }
+
+        if (isReceptionist && _currentNavigationIndex == 3)
+        {
+            NavigateTo(0);
+        }
+
+        if (_lblUserShift != null)
+        {
+            _lblUserShift.AutoEllipsis = true;
+            _lblUserShift.MaximumSize = new Size(DpiHelper.Scale(260, DpiHelper.GetScaleFactor(this)), 0);
+            _lblUserShift.Text = isReceptionist
+                ? $"👤 Lễ tân ({UserSession.FullName})"
+                : $"👑 {UserSession.Role} ({UserSession.FullName})";
         }
     }
 
@@ -1794,7 +1892,11 @@ public partial class MainForm : Form
 
         decimal totalRevenue = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.TotalAmount);
         decimal depositCollected = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.DepositAmount);
-        _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ";
+        int expiredHoldingCount = filtered.Count(b => b.BookingStatus == BookingStatus.Holding && (DateTime.Now - b.CreatedAt).TotalMinutes > 15);
+        string antiSpamWarning = expiredHoldingCount > 0
+            ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
+            : string.Empty;
+        _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
     }
 
     private void ShowSelectedInvoicePreview()

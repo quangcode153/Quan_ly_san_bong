@@ -138,6 +138,15 @@ public class SearchTextBox : UserControl
         }
     }
 
+    [Browsable(true)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public override string Text
+    {
+        get => Texts;
+        set => Texts = value ?? string.Empty;
+    }
+
     [Category("Appearance")]
     [Description("Nội dung chuỗi tìm kiếm")]
     public string Texts
@@ -225,6 +234,27 @@ public class SearchTextBox : UserControl
     {
         string query = Texts.Trim();
         SearchSubmitted?.Invoke(this, query);
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        float factor = DpiHelper.GetScaleFactor(this);
+        if (e.X <= DpiHelper.Scale(36, factor))
+        {
+            OnSearchSubmitted();
+        }
+        else
+        {
+            _innerTextBox.Focus();
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        float factor = DpiHelper.GetScaleFactor(this);
+        Cursor = e.X <= DpiHelper.Scale(36, factor) ? Cursors.Hand : Cursors.IBeam;
     }
 
     protected override void OnResize(EventArgs e)

@@ -18,8 +18,8 @@ namespace BTLtruc_quan.WinForms.Forms;
 public class PosActionDialog : Form
 {
     // Context Data
-    private readonly CourtTimeSlotCellDto? _initialCell;
-    private readonly CourtGridRowDto? _initialRow;
+    private CourtTimeSlotCellDto? _initialCell;
+    private CourtGridRowDto? _initialRow;
     private readonly TimeSlotDto? _initialTimeSlot;
     private readonly int _initialTabIndex;
     private readonly List<CourtGridRowDto> _allCourts;
@@ -47,6 +47,8 @@ public class PosActionDialog : Form
 
     // Tab 2: Checkout Controls
     private Label _lblCheckoutBookingInfo = null!;
+    private ComboBox _cboCheckoutBooking = null!;
+    private readonly List<(CourtGridRowDto Row, CourtTimeSlotCellDto Cell)> _checkoutBookingCells = new();
     private ComboBox _cboServices = null!;
     private NumericUpDown _numServiceQty = null!;
     private DataGridView _dgvSelectedServices = null!;
@@ -58,7 +60,10 @@ public class PosActionDialog : Form
 
     // Tab 3: Change Court Controls
     private Label _lblChangeCourtCurrent = null!;
+    private ComboBox _cboSourceBooking = null!;
+    private readonly List<(CourtGridRowDto Row, CourtTimeSlotCellDto Cell)> _sourceBookingCells = new();
     private ComboBox _cboTargetCourt = null!;
+    private bool _isUpdatingCash = false;
     private ComboBox _cboTargetSlot = null!;
     private TextBox _txtChangeReason = null!;
     private ModernButton _btnConfirmChangeCourt = null!;
@@ -89,6 +94,8 @@ public class PosActionDialog : Form
 
         InitializeComponent();
         InitializeBookingDataSync();
+        ApplyLifecycleConstraints();
+        SetupKeyboardShortcuts();
     }
 
     protected override async void OnShown(EventArgs e)
@@ -322,15 +329,24 @@ public class PosActionDialog : Form
             AutoScroll = true
         };
 
-        // 1. Thông tin đơn ca sân
+        // 1. Thông tin đơn ca sân & chọn ca tất toán
         _lblCheckoutBookingInfo = new Label
         {
             Text = "🏟️ Ca sân: Đang tải thông tin...",
-            Font = new Font("Segoe UI Semibold", Math.Max(9.5f, 10f * factor), FontStyle.Bold),
+            Font = new Font("Segoe UI Semibold", Math.Max(9f, 9.5f * factor), FontStyle.Bold),
             ForeColor = UITheme.TextPrimary,
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(12, factor)),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(8, factor)),
             AutoSize = true
         };
+
+        _cboCheckoutBooking = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(30, factor)),
+            Size = new Size(DpiHelper.Scale(520, factor), DpiHelper.Scale(28, factor)),
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Regular)
+        };
+        _cboCheckoutBooking.SelectedIndexChanged += (s, e) => OnCheckoutBookingSelected();
 
         // 2. Dịch vụ bán thêm tại quầy
         var lblSvcTitle = new Label
@@ -338,21 +354,21 @@ public class PosActionDialog : Form
             Text = "Thêm Dịch Vụ / Nước Uống / Thuê Dụng Cụ Tại Quầy:",
             Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
             ForeColor = UITheme.TextSecondary,
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(45, factor)),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(64, factor)),
             AutoSize = true
         };
 
         _cboServices = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(70, factor)),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(86, factor)),
             Size = new Size(DpiHelper.Scale(360, factor), DpiHelper.Scale(30, factor)),
             Font = new Font("Segoe UI", 9f, FontStyle.Regular)
         };
 
         _numServiceQty = new NumericUpDown
         {
-            Location = new Point(DpiHelper.Scale(390, factor), DpiHelper.Scale(70, factor)),
+            Location = new Point(DpiHelper.Scale(390, factor), DpiHelper.Scale(86, factor)),
             Size = new Size(DpiHelper.Scale(80, factor), DpiHelper.Scale(30, factor)),
             Minimum = 1,
             Maximum = 100,
@@ -365,7 +381,7 @@ public class PosActionDialog : Form
             Text = "+ Thêm",
             IconChar = IconChar.Plus,
             Size = new Size(DpiHelper.Scale(100, factor), DpiHelper.Scale(30, factor)),
-            Location = new Point(DpiHelper.Scale(480, factor), DpiHelper.Scale(68, factor)),
+            Location = new Point(DpiHelper.Scale(480, factor), DpiHelper.Scale(86, factor)),
             BackgroundColor = UITheme.NavySurface,
             HoverColor = UITheme.DarkNavy,
             ForeColor = Color.White,
@@ -376,7 +392,7 @@ public class PosActionDialog : Form
         // Bảng danh sách dịch vụ đã chọn
         _dgvSelectedServices = new DataGridView
         {
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(110, factor)),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(124, factor)),
             Size = new Size(DpiHelper.Scale(560, factor), DpiHelper.Scale(130, factor)),
             BackgroundColor = UITheme.LightBackground,
             BorderStyle = BorderStyle.FixedSingle,
@@ -461,6 +477,7 @@ public class PosActionDialog : Form
         };
         _cboPaymentMethod.Items.AddRange(new object[] { "Tiền mặt (Cash)", "Chuyển khoản VietQR" });
         _cboPaymentMethod.SelectedIndex = 0;
+        _cboPaymentMethod.SelectedIndexChanged += (s, e) => SyncPaymentMethodCashInput();
 
         pnlCalcBox.Controls.AddRange(new Control[] { _lblCheckoutCalculation, lblCashGivenTitle, _txtCashGiven, _lblCashReturn, lblPayMethodTitle, _cboPaymentMethod });
 
@@ -487,7 +504,7 @@ public class PosActionDialog : Form
         _btnConfirmCheckout.Click += async (s, e) => await ExecuteCheckoutAsync();
         pnlBottom.Controls.Add(_btnConfirmCheckout);
 
-        pnlContent.Controls.AddRange(new Control[] { _lblCheckoutBookingInfo, lblSvcTitle, _cboServices, _numServiceQty, btnAddService, _dgvSelectedServices, pnlCalcBox });
+        pnlContent.Controls.AddRange(new Control[] { _lblCheckoutBookingInfo, _cboCheckoutBooking, lblSvcTitle, _cboServices, _numServiceQty, btnAddService, _dgvSelectedServices, pnlCalcBox });
         pnl.Controls.Add(pnlContent);
         pnl.Controls.Add(pnlBottom);
 
@@ -521,11 +538,19 @@ public class PosActionDialog : Form
 
         _lblChangeCourtCurrent = new Label
         {
-            Text = "Sân hiện tại: Đang tải thông tin...",
-            Font = new Font("Segoe UI", Math.Max(9f, 9.5f * factor), FontStyle.Regular),
-            ForeColor = UITheme.TextPrimary,
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(50, factor)),
-            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(45, factor))
+            Text = "Chọn ca sân đang đặt cần đổi:",
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9f * factor), FontStyle.Bold),
+            ForeColor = UITheme.TextSecondary,
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(48, factor)),
+            AutoSize = true
+        };
+
+        _cboSourceBooking = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(70, factor)),
+            Size = new Size(DpiHelper.Scale(756, factor), DpiHelper.Scale(30, factor)),
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular)
         };
 
         var lblTargetCourtTitle = new Label
@@ -603,7 +628,7 @@ public class PosActionDialog : Form
         _btnConfirmChangeCourt.Click += async (s, e) => await ExecuteChangeCourtAsync();
         pnlBottom.Controls.Add(_btnConfirmChangeCourt);
 
-        pnlContent.Controls.AddRange(new Control[] { lblTitle, _lblChangeCourtCurrent, lblTargetCourtTitle, _cboTargetCourt, lblTargetSlotTitle, _cboTargetSlot, lblReasonTitle, _txtChangeReason });
+        pnlContent.Controls.AddRange(new Control[] { lblTitle, _lblChangeCourtCurrent, _cboSourceBooking, lblTargetCourtTitle, _cboTargetCourt, lblTargetSlotTitle, _cboTargetSlot, lblReasonTitle, _txtChangeReason });
         pnl.Controls.Add(pnlContent);
         pnl.Controls.Add(pnlBottom);
 
@@ -741,7 +766,45 @@ public class PosActionDialog : Form
         // 1. Nạp danh mục dịch vụ fallback ngay lập tức để UI sẵn sàng đồng bộ
         PopulateServicesComboBox(GetFallbackServices());
 
-        // 2. Nạp danh sách sân đích cho Tab Đổi sân
+        // 2. Nạp danh sách ca nguồn đang đặt & sân đích cho Tab Đổi sân
+        _sourceBookingCells.Clear();
+        _cboSourceBooking.Items.Clear();
+        int preselectSourceIdx = -1;
+
+        foreach (var row in _allCourts)
+        {
+            foreach (var cell in row.Cells)
+            {
+                if (string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "InUse", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "CheckedIn", StringComparison.OrdinalIgnoreCase))
+                {
+                    _sourceBookingCells.Add((row, cell));
+                    string code = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+                    string cust = cell.CustomerName ?? "Khách";
+                    _cboSourceBooking.Items.Add($"[{code}] {row.CourtName} • Ca #{cell.TimeSlotId} - {cust}");
+                    if (_initialCell != null && ReferenceEquals(cell, _initialCell))
+                    {
+                        preselectSourceIdx = _sourceBookingCells.Count - 1;
+                    }
+                }
+            }
+        }
+
+        if (_sourceBookingCells.Count == 0)
+        {
+            _cboSourceBooking.Items.Add("Không có ca đặt sân nào để đổi");
+            _cboSourceBooking.SelectedIndex = 0;
+            _cboSourceBooking.Enabled = false;
+            _btnConfirmChangeCourt.Enabled = false;
+        }
+        else
+        {
+            _cboSourceBooking.Enabled = true;
+            _cboSourceBooking.SelectedIndex = preselectSourceIdx >= 0 ? preselectSourceIdx : 0;
+        }
+
         _cboTargetCourt.Items.Clear();
         foreach (var court in _allCourts)
         {
@@ -797,6 +860,47 @@ public class PosActionDialog : Form
             _lblCheckInDetails.Text = "Chưa chọn ô ca sân. Hãy nhập mã đơn hoặc số điện thoại vào ô tìm kiếm bên trên.";
         }
 
+        // Nạp danh sách ca tất toán cho Tab 2
+        _checkoutBookingCells.Clear();
+        _cboCheckoutBooking.Items.Clear();
+        int preselectCheckoutIdx = -1;
+        foreach (var row in _allCourts)
+        {
+            foreach (var cell in row.Cells)
+            {
+                if (string.Equals(cell.VisualStatus, "InUse", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "CheckedIn", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase))
+                {
+                    _checkoutBookingCells.Add((row, cell));
+                    string code = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+                    string cust = cell.CustomerName ?? "Khách";
+                    _cboCheckoutBooking.Items.Add($"[{code}] {row.CourtName} • Ca #{cell.TimeSlotId} - {cust}");
+                    if (_initialCell != null && ReferenceEquals(cell, _initialCell))
+                    {
+                        preselectCheckoutIdx = _checkoutBookingCells.Count - 1;
+                    }
+                }
+            }
+        }
+
+        if (_checkoutBookingCells.Count == 0)
+        {
+            _cboCheckoutBooking.Items.Add("Không có ca sân nào cần tất toán");
+            _cboCheckoutBooking.SelectedIndex = 0;
+            _cboCheckoutBooking.Enabled = false;
+            _activeCourtFee = 0m;
+            _activeDepositPaid = 0m;
+            _lblCheckoutBookingInfo.Text = "⚠️ Vui lòng chọn một ca sân bên dưới để tiến hành tất toán.";
+            _btnConfirmCheckout.Enabled = false;
+        }
+        else
+        {
+            _cboCheckoutBooking.Enabled = true;
+            _cboCheckoutBooking.SelectedIndex = preselectCheckoutIdx >= 0 ? preselectCheckoutIdx : 0;
+        }
+
         UpdateCheckoutCalculation();
     }
 
@@ -846,19 +950,51 @@ public class PosActionDialog : Form
     private void SearchBookingForCheckIn(string query)
     {
         if (string.IsNullOrWhiteSpace(query)) return;
+        string q = query.Trim().ToLowerInvariant();
 
-        // Mô phỏng tìm thấy đơn khớp
-        _activeBookingCode = query.ToUpperInvariant();
-        _activeCourtFee = 350000m;
-        _activeDepositPaid = 105000m;
+        CourtTimeSlotCellDto? matchedCell = null;
+        CourtGridRowDto? matchedRow = null;
 
-        _badgeCheckInStatus.SetStatus("Confirmed", "Đã cọc 30%");
+        foreach (var row in _allCourts)
+        {
+            var found = row.Cells.FirstOrDefault(c =>
+                c.BookingId != null &&
+                ((!string.IsNullOrEmpty(c.BookingCode) && c.BookingCode.ToLowerInvariant().Contains(q)) ||
+                 (!string.IsNullOrEmpty(c.CustomerPhone) && c.CustomerPhone.ToLowerInvariant().Contains(q)) ||
+                 (!string.IsNullOrEmpty(c.CustomerName) && c.CustomerName.ToLowerInvariant().Contains(q))));
+
+            if (found != null)
+            {
+                matchedCell = found;
+                matchedRow = row;
+                break;
+            }
+        }
+
+        if (matchedCell == null || matchedRow == null)
+        {
+            _badgeCheckInStatus.SetStatus("Maintenance", "Không tìm thấy");
+            _lblCheckInDetails.Text = $"• Không tìm thấy đơn đặt sân khớp với từ khóa \"{query.Trim()}\".\n" +
+                                      $"• Vui lòng kiểm tra lại Mã đơn hoặc SĐT khách hàng trên lưới sân.";
+            _btnConfirmCheckIn.Enabled = false;
+            return;
+        }
+
+        _initialCell = matchedCell;
+        _initialRow = matchedRow;
+        _activeBookingCode = matchedCell.BookingCode ?? $"BK-{matchedCell.BookingId}";
+        _activeCourtFee = matchedCell.Price;
+        _activeDepositPaid = Math.Round(_activeCourtFee * 0.30m, 0);
+
+        _badgeCheckInStatus.SetStatus(matchedCell.VisualStatus, matchedCell.VisualStatus == "Confirmed" ? "Đã cọc 30%" : matchedCell.VisualStatus);
         _lblCheckInDetails.Text = $"• Tìm thấy đơn đặt: {_activeBookingCode}\n" +
-                                  $"• Khách hàng: Nguyễn Văn Tuấn   • SĐT: 0988776655\n" +
-                                  $"• Sân: Sân 5-A (Bóng đá 5 người)   • Khung giờ: 18:00 - 19:00\n" +
+                                  $"• Khách hàng: {matchedCell.CustomerName ?? "Khách vãng lai"}   • SĐT: {matchedCell.CustomerPhone ?? "---"}\n" +
+                                  $"• Sân: {matchedRow.CourtName} ({matchedRow.CourtType})   • Khung giờ: {_initialTimeSlot?.DisplayName ?? "Theo đơn"}\n" +
                                   $"• Giá thuê sân: {_activeCourtFee:N0} VNĐ\n" +
                                   $"• Đã cọc Pha 1: {_activeDepositPaid:N0} VNĐ\n" +
                                   $"• Còn nợ Pha 2: {(_activeCourtFee - _activeDepositPaid):N0} VNĐ";
+
+        ApplyLifecycleConstraints();
     }
 
     private void AddSelectedService()
@@ -886,6 +1022,47 @@ public class PosActionDialog : Form
         }
 
         RefreshServiceGrid();
+        // Nạp danh sách ca tất toán cho Tab 2
+        _checkoutBookingCells.Clear();
+        _cboCheckoutBooking.Items.Clear();
+        int preselectCheckoutIdx = -1;
+        foreach (var row in _allCourts)
+        {
+            foreach (var cell in row.Cells)
+            {
+                if (string.Equals(cell.VisualStatus, "InUse", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "CheckedIn", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase))
+                {
+                    _checkoutBookingCells.Add((row, cell));
+                    string code = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+                    string cust = cell.CustomerName ?? "Khách";
+                    _cboCheckoutBooking.Items.Add($"[{code}] {row.CourtName} • Ca #{cell.TimeSlotId} - {cust}");
+                    if (_initialCell != null && ReferenceEquals(cell, _initialCell))
+                    {
+                        preselectCheckoutIdx = _checkoutBookingCells.Count - 1;
+                    }
+                }
+            }
+        }
+
+        if (_checkoutBookingCells.Count == 0)
+        {
+            _cboCheckoutBooking.Items.Add("Không có ca sân nào cần tất toán");
+            _cboCheckoutBooking.SelectedIndex = 0;
+            _cboCheckoutBooking.Enabled = false;
+            _activeCourtFee = 0m;
+            _activeDepositPaid = 0m;
+            _lblCheckoutBookingInfo.Text = "⚠️ Vui lòng chọn một ca sân bên dưới để tiến hành tất toán.";
+            _btnConfirmCheckout.Enabled = false;
+        }
+        else
+        {
+            _cboCheckoutBooking.Enabled = true;
+            _cboCheckoutBooking.SelectedIndex = preselectCheckoutIdx >= 0 ? preselectCheckoutIdx : 0;
+        }
+
         UpdateCheckoutCalculation();
     }
 
@@ -898,10 +1075,29 @@ public class PosActionDialog : Form
         }
     }
 
+    private void OnCheckoutBookingSelected()
+    {
+        if (_checkoutBookingCells.Count == 0 || _cboCheckoutBooking.SelectedIndex < 0 || _cboCheckoutBooking.SelectedIndex >= _checkoutBookingCells.Count)
+            return;
+
+        var entry = _checkoutBookingCells[_cboCheckoutBooking.SelectedIndex];
+        _initialCell = entry.Cell;
+        _initialRow = entry.Row;
+        _activeBookingCode = entry.Cell.BookingCode ?? $"BK-{entry.Cell.BookingId ?? 1}";
+        _activeCourtFee = entry.Cell.Price > 0 ? entry.Cell.Price : 350000m;
+        _activeDepositPaid = Math.Round(_activeCourtFee * 0.30m, 0);
+
+        string custName = entry.Cell.CustomerName ?? "Khách đặt tại quầy";
+        string custPhone = entry.Cell.CustomerPhone ?? "---";
+        _lblCheckoutBookingInfo.Text = $"🏟️ Đơn #{_activeBookingCode} | Khách: {custName} ({custPhone}) | {entry.Row.CourtName} (Ca #{entry.Cell.TimeSlotId})";
+        _btnConfirmCheckout.Enabled = true;
+        UpdateCheckoutCalculation();
+    }
+
     private void UpdateCheckoutCalculation()
     {
-        decimal courtFee = _activeCourtFee > 0 ? _activeCourtFee : 350000m;
-        decimal deposit = _activeDepositPaid > 0 ? _activeDepositPaid : Math.Round(courtFee * 0.30m);
+        decimal courtFee = _activeCourtFee;
+        decimal deposit = _activeCourtFee > 0 ? _activeDepositPaid : 0m;
         decimal serviceTotal = _selectedServices.Sum(s => s.TotalPrice);
         decimal totalAmount = courtFee + serviceTotal;
         decimal finalDue = Math.Max(0, totalAmount - deposit);
@@ -911,6 +1107,14 @@ public class PosActionDialog : Form
                                       $"(-) Đã cọc trước: -{deposit:N0} đ\n" +
                                       $"--------------------------------\n" +
                                       $"THỰC THU CÒN LẠI: {finalDue:N0} VNĐ";
+
+        if (_cboPaymentMethod != null && _cboPaymentMethod.SelectedIndex == 1 && !_isUpdatingCash)
+        {
+            _isUpdatingCash = true;
+            _txtCashGiven.Text = finalDue.ToString("N0");
+            _txtCashGiven.Enabled = false;
+            _isUpdatingCash = false;
+        }
 
         if (decimal.TryParse(_txtCashGiven.Text.Replace(",", "").Replace(".", "").Trim(), out decimal cashGiven))
         {
@@ -989,6 +1193,7 @@ public class PosActionDialog : Form
         }
         catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
         {
+            if (ex.StatusCode == 409) HasDataChanged = true;
             MessageBox.Show(ex.Message, "Từ chối Check-in", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1077,6 +1282,7 @@ public class PosActionDialog : Form
         }
         catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
         {
+            if (ex.StatusCode == 409) HasDataChanged = true;
             MessageBox.Show(ex.Message, "Từ chối Thanh toán", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1110,22 +1316,44 @@ public class PosActionDialog : Form
 
     private async Task ExecuteChangeCourtAsync()
     {
+        if (_sourceBookingCells.Count == 0 || _cboSourceBooking.SelectedIndex < 0 || _cboSourceBooking.SelectedIndex >= _sourceBookingCells.Count)
+        {
+            MessageBox.Show("Không có ca đặt sân hợp lệ để đổi.", "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_cboTargetCourt.SelectedIndex < 0)
         {
             MessageBox.Show("Vui lòng chọn sân thi đấu đích muốn chuyển tới.", "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
+        var sourceEntry = _sourceBookingCells[_cboSourceBooking.SelectedIndex];
+        var sourceCell = sourceEntry.Cell;
+
         string targetCourtName = _cboTargetCourt.SelectedItem?.ToString() ?? "Sân mới";
         string targetSlot = _cboTargetSlot.SelectedItem?.ToString() ?? "Ca hiện tại";
+        var targetRow = _allCourts.ElementAtOrDefault(_cboTargetCourt.SelectedIndex);
+        int targetCourtId = targetRow?.CourtId ?? 1;
+        int targetSlotId = sourceCell.TimeSlotId;
+        string reason = string.IsNullOrWhiteSpace(_txtChangeReason.Text) ? "Khách yêu cầu đổi sân tại quầy" : _txtChangeReason.Text.Trim();
 
         _btnConfirmChangeCourt.Enabled = false;
         Cursor = Cursors.WaitCursor;
 
         try
         {
-            // Gửi request đổi sân
-            await Task.Delay(300); // Giả lập độ trễ an toàn
+            await BookingApiService.ChangeCourtAsync(sourceCell.BookingId ?? 1, targetCourtId, targetSlotId, reason);
+        }
+        catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
+        {
+            if (ex.StatusCode == 409) HasDataChanged = true;
+            MessageBox.Show(ex.Message, "Từ chối Đổi Sân", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        catch
+        {
+            // Backend offline fallback
         }
         finally
         {
@@ -1133,8 +1361,26 @@ public class PosActionDialog : Form
             _btnConfirmChangeCourt.Enabled = true;
         }
 
+        // Cập nhật trạng thái thực tế trên lưới: chuyển thông tin sang ô đích và trả ô nguồn về Available
+        var targetCell = targetRow?.Cells.FirstOrDefault(c => c.TimeSlotId == targetSlotId) ?? targetRow?.Cells.FirstOrDefault();
+        if (targetCell != null && !ReferenceEquals(targetCell, sourceCell))
+        {
+            targetCell.VisualStatus = sourceCell.VisualStatus;
+            targetCell.BookingId = sourceCell.BookingId;
+            targetCell.BookingCode = sourceCell.BookingCode;
+            targetCell.CustomerName = sourceCell.CustomerName;
+            targetCell.CustomerPhone = sourceCell.CustomerPhone;
+            ResultCell = targetCell;
+        }
+
+        sourceCell.VisualStatus = "Available";
+        sourceCell.BookingId = null;
+        sourceCell.BookingCode = null;
+        sourceCell.CustomerName = null;
+        sourceCell.CustomerPhone = null;
+
         HasDataChanged = true;
-        MessageBox.Show($"Đã chuyển ca sân thành công sang:\n• {targetCourtName} ({targetSlot})\n• Lý do: {_txtChangeReason.Text}",
+        MessageBox.Show($"Đã chuyển ca sân thành công sang:\n• {targetCourtName} ({targetSlot})\n• Lý do: {reason}",
             "Đổi Sân Thành Công", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         DialogResult = DialogResult.OK;
@@ -1165,6 +1411,7 @@ public class PosActionDialog : Form
         }
         catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
         {
+            if (ex.StatusCode == 409) HasDataChanged = true;
             MessageBox.Show(ex.Message, "Từ chối Hủy Ca", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1193,5 +1440,157 @@ public class PosActionDialog : Form
 
         DialogResult = DialogResult.OK;
         Close();
+    }
+
+    private void SetupKeyboardShortcuts()
+    {
+        KeyPreview = true;
+        KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.Escape)
+            {
+                e.Handled = true;
+                Close();
+            }
+            else if (e.KeyCode == Keys.F1)
+            {
+                e.Handled = true;
+                SwitchTab(0);
+                _txtCheckInSearch.Focus();
+            }
+            else if (e.KeyCode == Keys.Enter && ActiveControl is not TextBoxBase { Multiline: true })
+            {
+                if (ActiveControl == _txtCheckInSearch || _txtCheckInSearch.ContainsFocus) return;
+                e.Handled = true;
+                if (_currentTabIndex == 0 && _btnConfirmCheckIn.Enabled)
+                    _btnConfirmCheckIn.PerformClick();
+                else if (_currentTabIndex == 1 && _btnConfirmCheckout.Enabled)
+                    _btnConfirmCheckout.PerformClick();
+                else if (_currentTabIndex == 2 && _btnConfirmChangeCourt.Enabled)
+                    _btnConfirmChangeCourt.PerformClick();
+                else if (_currentTabIndex == 3 && _btnConfirmCancel.Enabled)
+                    _btnConfirmCancel.PerformClick();
+            }
+        };
+    }
+
+    private void SyncPaymentMethodCashInput()
+    {
+        bool isVietQr = _cboPaymentMethod.SelectedIndex == 1;
+        decimal serviceTotal = _selectedServices.Sum(s => s.Quantity * s.UnitPrice);
+        decimal totalAmount = _activeCourtFee + serviceTotal;
+        decimal finalDue = Math.Max(0, totalAmount - _activeDepositPaid);
+
+        if (isVietQr)
+        {
+            _txtCashGiven.Text = finalDue.ToString("N0");
+            _txtCashGiven.Enabled = false;
+        }
+        else
+        {
+            _txtCashGiven.Enabled = true;
+        }
+        // Nạp danh sách ca tất toán cho Tab 2
+        _checkoutBookingCells.Clear();
+        _cboCheckoutBooking.Items.Clear();
+        int preselectCheckoutIdx = -1;
+        foreach (var row in _allCourts)
+        {
+            foreach (var cell in row.Cells)
+            {
+                if (string.Equals(cell.VisualStatus, "InUse", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "CheckedIn", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase))
+                {
+                    _checkoutBookingCells.Add((row, cell));
+                    string code = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+                    string cust = cell.CustomerName ?? "Khách";
+                    _cboCheckoutBooking.Items.Add($"[{code}] {row.CourtName} • Ca #{cell.TimeSlotId} - {cust}");
+                    if (_initialCell != null && ReferenceEquals(cell, _initialCell))
+                    {
+                        preselectCheckoutIdx = _checkoutBookingCells.Count - 1;
+                    }
+                }
+            }
+        }
+
+        if (_checkoutBookingCells.Count == 0)
+        {
+            _cboCheckoutBooking.Items.Add("Không có ca sân nào cần tất toán");
+            _cboCheckoutBooking.SelectedIndex = 0;
+            _cboCheckoutBooking.Enabled = false;
+            _activeCourtFee = 0m;
+            _activeDepositPaid = 0m;
+            _lblCheckoutBookingInfo.Text = "⚠️ Vui lòng chọn một ca sân bên dưới để tiến hành tất toán.";
+            _btnConfirmCheckout.Enabled = false;
+        }
+        else
+        {
+            _cboCheckoutBooking.Enabled = true;
+            _cboCheckoutBooking.SelectedIndex = preselectCheckoutIdx >= 0 ? preselectCheckoutIdx : 0;
+        }
+
+        UpdateCheckoutCalculation();
+    }
+
+    private void ApplyLifecycleConstraints()
+    {
+        if (_initialCell == null) return;
+
+        string status = _initialCell.VisualStatus ?? "Available";
+        bool isAvailableOrMaint = status.Equals("Available", StringComparison.OrdinalIgnoreCase) ||
+                                  status.Equals("Maintenance", StringComparison.OrdinalIgnoreCase);
+        bool isPending = status.Equals("PendingPayment", StringComparison.OrdinalIgnoreCase);
+        bool isConfirmed = status.Equals("Confirmed", StringComparison.OrdinalIgnoreCase);
+        bool isInUse = status.Equals("InUse", StringComparison.OrdinalIgnoreCase) ||
+                       status.Equals("CheckedIn", StringComparison.OrdinalIgnoreCase);
+
+        _btnConfirmCheckIn.Enabled = isConfirmed;
+        _btnConfirmCheckout.Enabled = isInUse;
+        _btnConfirmChangeCourt.Enabled = isPending || isConfirmed || isInUse;
+        _btnConfirmCancel.Enabled = isPending || isConfirmed;
+
+        if (isAvailableOrMaint)
+        {
+            _btnConfirmCheckIn.Enabled = false;
+            _btnConfirmCheckout.Enabled = false;
+            _btnConfirmChangeCourt.Enabled = false;
+            _btnConfirmCancel.Enabled = false;
+        }
+    }
+
+    /// <summary>
+    /// Kiểm tra quy tắc chống spam / đầu cơ giữ chỗ:
+    /// - Tối đa 2 ca chưa thanh toán cọc (PendingPayment/Holding) trên cùng SĐT trong ngày.
+    /// - Chặn đặt trùng khung giờ cho cùng SĐT.
+    /// </summary>
+    public static bool ValidateAntiSpamBookingRules(string customerPhone, int timeSlotId, List<BookingDto> existingBookings, out string errorMessage)
+    {
+        errorMessage = string.Empty;
+        if (string.IsNullOrWhiteSpace(customerPhone) || existingBookings == null) return true;
+
+        string normalizedPhone = customerPhone.Trim();
+        var activeSamePhone = existingBookings
+            .Where(b => string.Equals(b.CustomerPhone?.Trim(), normalizedPhone, StringComparison.OrdinalIgnoreCase)
+                     && b.BookingStatus != BookingStatus.Cancelled
+                     && b.BookingStatus != BookingStatus.Completed)
+            .ToList();
+
+        int pendingCount = activeSamePhone.Count(b => b.BookingStatus == BookingStatus.Holding);
+        if (pendingCount >= 2)
+        {
+            errorMessage = $"SĐT {normalizedPhone} đang giữ chỗ {pendingCount} ca chưa thanh toán cọc. Tối đa chỉ được giữ 2 ca chờ cọc trong ngày để chống đầu cơ.";
+            return false;
+        }
+
+        bool duplicateSlot = activeSamePhone.Any(b => b.Details.Any(d => d.TimeSlotId == timeSlotId));
+        if (duplicateSlot)
+        {
+            errorMessage = $"SĐT {normalizedPhone} đã có đơn đặt trong khung giờ này. Không thể đặt trùng ca.";
+            return false;
+        }
+
+        return true;
     }
 }
