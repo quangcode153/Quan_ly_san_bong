@@ -1,11 +1,13 @@
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.WebApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BTLtruc_quan.WebApi.Controllers;
 
 [ApiController]
 [Route("api/audit-logs")]
+[Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
 public class AuditLogsController : ControllerBase
 {
     private readonly IAuditLogService _auditLogService;

@@ -1,11 +1,13 @@
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.WebApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BTLtruc_quan.WebApi.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
 public class PosController : ControllerBase
 {
     private readonly IPosService _posService;

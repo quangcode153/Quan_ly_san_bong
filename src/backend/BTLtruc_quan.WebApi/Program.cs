@@ -1,6 +1,14 @@
+using System.Text;
 using BTLtruc_quan.WebApi.Data;
+using BTLtruc_quan.WebApi.Hubs;
 using BTLtruc_quan.WebApi.Services;
+using BTLtruc_quan.WebApi.Services.Auth;
+using BTLtruc_quan.WebApi.Services.Bookings;
+using BTLtruc_quan.WebApi.Services.Security;
+using BTLtruc_quan.WebApi.Workers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,10 +22,58 @@ builder.Services.AddDbContext<AppDbContext>(options =>
            .UseSnakeCaseNamingConvention();
 });
 
-// 2. Đăng ký Services & Controllers
+// 2. Đăng ký Services, SignalR, Background Workers & Controllers
+builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
+builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IBookingHoldService, BookingHoldService>();
+builder.Services.AddScoped<IBookingNoShowService, BookingNoShowService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IPosService, PosService>();
 builder.Services.AddScoped<IBranchManagementService, BranchManagementService>();
+
+builder.Services.AddHostedService<BookingHoldTimeoutWorker>();
+builder.Services.AddHostedService<BookingNoShowWorker>();
+
+builder.Services.AddSignalR();
+
+// Cấu hình JWT Authentication & RBAC
+var jwtSecret = builder.Configuration["JwtSettings:SecretKey"]
+    ?? "BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#";
+var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SportChainAuthServer";
+var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "SportChainApp";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/court"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -65,7 +121,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowAll");
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<CourtHub>("/hubs/court");
 
 app.Run();
