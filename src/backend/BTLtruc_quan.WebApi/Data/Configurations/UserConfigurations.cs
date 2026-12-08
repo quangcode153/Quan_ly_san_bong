@@ -24,7 +24,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.ToTable("users", t =>
         {
             t.HasCheckConstraint("CK_users_branch_role",
-                "([role_id] = 2 AND [branch_id] IS NOT NULL) OR ([role_id] <> 2 AND [branch_id] IS NULL)");
+                "([role_id] IN (2, 3) AND [branch_id] IS NOT NULL) OR ([role_id] NOT IN (2, 3) AND [branch_id] IS NULL)");
             t.HasCheckConstraint("CK_users_no_show", "[no_show_count] >= 0");
             t.HasCheckConstraint("CK_users_status", ModelExtensions.EnumIn<UserStatus>("status"));
         });

@@ -641,7 +641,7 @@ BEGIN
         [created_at] datetime2(0) NOT NULL,
         [updated_at] datetime2(0) NULL,
         CONSTRAINT [pk_users] PRIMARY KEY ([id]),
-        CONSTRAINT [CK_users_branch_role] CHECK (([role_id] = 2 AND [branch_id] IS NOT NULL) OR ([role_id] <> 2 AND [branch_id] IS NULL)),
+        CONSTRAINT [CK_users_branch_role] CHECK (([role_id] IN (2, 3) AND [branch_id] IS NOT NULL) OR ([role_id] NOT IN (2, 3) AND [branch_id] IS NULL)),
         CONSTRAINT [CK_users_no_show] CHECK ([no_show_count] >= 0),
         CONSTRAINT [CK_users_status] CHECK ([status] IN ('Active','Locked')),
         CONSTRAINT [fk_users_branches_branch_id] FOREIGN KEY ([branch_id]) REFERENCES [branches] ([id]) ON DELETE NO ACTION,
