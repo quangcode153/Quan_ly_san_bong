@@ -168,29 +168,47 @@ public static class DbInitializer
             await context.SaveChangesAsync();
         }
 
-        // 6. Seed 4 Sân mẫu
+        // 6. Seed 6 Sân mẫu đa dạng loại sân (bao gồm 1 sân bảo trì để test UI)
         if (!await context.Courts.AnyAsync(c => c.BranchId == branch.Id))
         {
             var courts = new List<Court>
             {
                 new() { BranchId = branch.Id, CourtTypeId = 1, Name = "Sân bóng 7A", Capacity = 14, Status = CourtStatus.Active },
                 new() { BranchId = branch.Id, CourtTypeId = 1, Name = "Sân bóng 7B", Capacity = 14, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = 2, Name = "Sân bóng 5A", Capacity = 10, Status = CourtStatus.Active },
                 new() { BranchId = branch.Id, CourtTypeId = 3, Name = "Sân cầu lông số 1", Capacity = 4, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = 3, Name = "Sân cầu lông số 2", Capacity = 4, Status = CourtStatus.Maintenance },
                 new() { BranchId = branch.Id, CourtTypeId = 4, Name = "Sân Pickleball số 1", Capacity = 4, Status = CourtStatus.Active }
             };
             await context.Courts.AddRangeAsync(courts);
             await context.SaveChangesAsync();
         }
 
-        // 7. Seed Bảng giá mẫu (PriceRules)
+        // 7. Seed Bảng giá đầy đủ cho cả 4 loại sân (Weekday/Weekend x OffPeak/Peak)
         if (!await context.PriceRules.AnyAsync(p => p.BranchId == branch.Id))
         {
+            var validFrom = DateOnly.FromDateTime(DateTime.Today.AddDays(-30));
             var priceRules = new List<PriceRule>
             {
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 300000m, ValidFrom = DateOnly.FromDateTime(DateTime.Today) },
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 450000m, ValidFrom = DateOnly.FromDateTime(DateTime.Today) },
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 500000m, ValidFrom = DateOnly.FromDateTime(DateTime.Today) },
-                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 120000m, ValidFrom = DateOnly.FromDateTime(DateTime.Today) }
+                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 300000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 450000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 350000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 500000m, ValidFrom = validFrom },
+
+                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 220000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 350000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 260000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 400000m, ValidFrom = validFrom },
+
+                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 100000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 150000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 120000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 180000m, ValidFrom = validFrom },
+
+                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 140000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 200000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 160000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 220000m, ValidFrom = validFrom }
             };
             await context.PriceRules.AddRangeAsync(priceRules);
             await context.SaveChangesAsync();
@@ -224,106 +242,112 @@ public static class DbInitializer
                 new Service { BranchId = branch.Id, Name = "Nước suối Aquafina", Unit = "Chai", Price = 10000m, StockQty = 120, IsActive = true },
                 new Service { BranchId = branch.Id, Name = "Nước tăng lực RedBull", Unit = "Lon", Price = 20000m, StockQty = 80, IsActive = true },
                 new Service { BranchId = branch.Id, Name = "Trà chanh giải nhiệt", Unit = "Ly", Price = 15000m, StockQty = 60, IsActive = true },
-                new Service { BranchId = branch.Id, Name = "Thuê áo tập / bóng", Unit = "Bộ", Price = 30000m, StockQty = 25, IsActive = true }
+                new Service { BranchId = branch.Id, Name = "Nước bù khoáng Revive", Unit = "Chai", Price = 15000m, StockQty = 95, IsActive = true },
+                new Service { BranchId = branch.Id, Name = "Thuê áo tập / bóng", Unit = "Bộ", Price = 30000m, StockQty = 25, IsActive = true },
+                new Service { BranchId = branch.Id, Name = "Thuê vợt cầu lông / Pickleball", Unit = "Cây", Price = 40000m, StockQty = 20, IsActive = true }
             );
             await context.SaveChangesAsync();
         }
 
-        // 10. Seed Đơn đặt sân thực tế trong SQL Server cho ngày hôm nay
+        // 10. Seed nhiều Đơn đặt sân thực tế trong SQL Server đủ mọi trạng thái để test
         if (!await context.Bookings.AnyAsync(b => b.BranchId == branch.Id))
         {
-            var customer = await context.Users.FirstOrDefaultAsync(u => u.Email == "khachhang@gmail.com")
+            var mainCustomer = await context.Users.FirstOrDefaultAsync(u => u.Email == "khachhang@gmail.com")
                 ?? await context.Users.FirstAsync();
-            var court1 = await context.Courts.FirstAsync(c => c.BranchId == branch.Id);
-            var slots = await context.TimeSlots
-                .Where(t => t.BranchId == branch.Id)
-                .OrderBy(t => t.SlotIndex)
-                .ToListAsync();
+
+            var extraCustomers = new List<User>
+            {
+                new() { RoleId = 4, FullName = "FC Bách Khoa", Phone = "0908111222", IsWalkIn = true, Status = UserStatus.Active },
+                new() { RoleId = 4, FullName = "CLB Cầu Lông Sao Mai", Phone = "0908333444", IsWalkIn = true, Status = UserStatus.Active },
+                new() { RoleId = 4, FullName = "Nguyễn Hoàng Nam", Phone = "0908555666", IsWalkIn = true, Status = UserStatus.Active },
+                new() { RoleId = 4, FullName = "Trần Thu Trang", Phone = "0908777888", IsWalkIn = true, Status = UserStatus.Active }
+            };
+            await context.Users.AddRangeAsync(extraCustomers);
+            await context.SaveChangesAsync();
+
+            var allCourts = await context.Courts.Where(c => c.BranchId == branch.Id && c.Status == CourtStatus.Active).OrderBy(c => c.Id).ToListAsync();
+            var slots = await context.TimeSlots.Where(t => t.BranchId == branch.Id).OrderBy(t => t.SlotIndex).ToListAsync();
 
             var today = DateOnly.FromDateTime(DateTime.Today);
-            var slot12 = slots.FirstOrDefault(s => s.SlotIndex == 12) ?? slots.First();
-            var slot13 = slots.FirstOrDefault(s => s.SlotIndex == 13) ?? slots.Last();
+            var tomorrow = today.AddDays(1);
 
-            var confirmedBooking = new Booking
+            Booking CreateSeedBooking(string code, User cust, Court court, TimeSlot slot, DateOnly date, decimal price, BookingStatus status, BookingPaymentStatus payStatus, string? note = null)
             {
-                Code = $"BK-{today:yyyyMMdd}-001",
-                CustomerId = customer.Id,
-                BranchId = branch.Id,
-                Source = BookingSource.Online,
-                Status = BookingStatus.Confirmed,
-                PaymentStatus = BookingPaymentStatus.Deposited,
-                PlayDate = today,
-                StartAt = DateTime.SpecifyKind(today.ToDateTime(slot12.StartTime), DateTimeKind.Local).ToUniversalTime(),
-                EndAt = DateTime.SpecifyKind(today.ToDateTime(slot12.EndTime), DateTimeKind.Local).ToUniversalTime(),
-                SlotAmount = 450000m,
-                TotalAmount = 450000m,
-                DepositPercentSnapshot = 30,
-                DepositAmount = 135000m,
-                PaidAmount = 135000m,
-                HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
-                QrSecret = Guid.NewGuid().ToString("N"),
-                CreatedByUserId = customer.Id,
-                Note = "Đơn mẫu khởi tạo SQL Server"
+                var deposit = Math.Round(price * 0.30m, 0);
+                var paid = payStatus switch
+                {
+                    BookingPaymentStatus.Paid => price,
+                    BookingPaymentStatus.Deposited => deposit,
+                    _ => 0m
+                };
+                var b = new Booking
+                {
+                    Code = code,
+                    CustomerId = cust.Id,
+                    BranchId = branch.Id,
+                    Source = BookingSource.Online,
+                    Status = status,
+                    PaymentStatus = payStatus,
+                    PlayDate = date,
+                    StartAt = DateTime.SpecifyKind(date.ToDateTime(slot.StartTime), DateTimeKind.Local).ToUniversalTime(),
+                    EndAt = DateTime.SpecifyKind(date.ToDateTime(slot.EndTime), DateTimeKind.Local).ToUniversalTime(),
+                    SlotAmount = price,
+                    TotalAmount = price,
+                    DepositPercentSnapshot = 30,
+                    DepositAmount = deposit,
+                    PaidAmount = paid,
+                    CheckedInAt = status is BookingStatus.CheckedIn or BookingStatus.Completed ? DateTime.UtcNow.AddMinutes(-20) : null,
+                    CheckedInByName = status is BookingStatus.CheckedIn or BookingStatus.Completed ? "Lễ tân Huỳnh Tấn Phát" : null,
+                    CompletedAt = status == BookingStatus.Completed ? DateTime.UtcNow : null,
+                    HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
+                    QrSecret = Guid.NewGuid().ToString("N"),
+                    CreatedByUserId = cust.Id,
+                    Note = note
+                };
+                b.Slots.Add(new BookingSlot
+                {
+                    CourtId = court.Id,
+                    SlotId = slot.Id,
+                    SlotDate = date,
+                    PriceSnapshot = price,
+                    Status = status == BookingStatus.Cancelled ? BookingSlotStatus.Released : BookingSlotStatus.Active
+                });
+                return b;
+            }
+
+            var c1 = allCourts[0];
+            var c2 = allCourts.Count > 1 ? allCourts[1] : allCourts[0];
+            var c3 = allCourts.Count > 2 ? allCourts[2] : allCourts[0];
+            var c4 = allCourts.Count > 3 ? allCourts[3] : allCourts[0];
+
+            var seedBookings = new List<Booking>
+            {
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-001", mainCustomer, c1, slots[11], today, 450000m, BookingStatus.Confirmed, BookingPaymentStatus.Deposited, "Đã cọc 30% chờ check-in"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-002", extraCustomers[0], c1, slots[12], today, 450000m, BookingStatus.CheckedIn, BookingPaymentStatus.Deposited, "Đang thi đấu - sẵn sàng tất toán POS"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-003", extraCustomers[1], c2, slots[12], today, 450000m, BookingStatus.Holding, BookingPaymentStatus.Unpaid, "Đang giữ chỗ 15p chờ cọc MoMo"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-004", extraCustomers[2], c2, slots[2], today, 300000m, BookingStatus.Completed, BookingPaymentStatus.Paid, "Đã tất toán 100%"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-005", extraCustomers[3], c3, slots[13], today, 350000m, BookingStatus.Confirmed, BookingPaymentStatus.Deposited, "Đặt sân 5 người tối"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-006", extraCustomers[1], c4, slots[14], today, 150000m, BookingStatus.Holding, BookingPaymentStatus.Unpaid, "Cầu lông giữ chỗ"),
+                CreateSeedBooking($"BK-{tomorrow:yyyyMMdd}-007", mainCustomer, c1, slots[12], tomorrow, 450000m, BookingStatus.Confirmed, BookingPaymentStatus.Deposited, "Lịch ngày mai (>=24h hoàn 100% cọc)"),
+                CreateSeedBooking($"BK-{today:yyyyMMdd}-008", extraCustomers[2], c3, slots[4], today, 220000m, BookingStatus.Cancelled, BookingPaymentStatus.Refunded, "Khách đổi kế hoạch")
             };
-            confirmedBooking.Slots.Add(new BookingSlot
-            {
-                CourtId = court1.Id,
-                SlotId = slot12.Id,
-                SlotDate = today,
-                PriceSnapshot = 450000m,
-                Status = BookingSlotStatus.Active
-            });
 
-            var checkedInBooking = new Booking
-            {
-                Code = $"BK-{today:yyyyMMdd}-002",
-                CustomerId = customer.Id,
-                BranchId = branch.Id,
-                Source = BookingSource.Counter,
-                Status = BookingStatus.CheckedIn,
-                PaymentStatus = BookingPaymentStatus.Deposited,
-                PlayDate = today,
-                StartAt = DateTime.SpecifyKind(today.ToDateTime(slot13.StartTime), DateTimeKind.Local).ToUniversalTime(),
-                EndAt = DateTime.SpecifyKind(today.ToDateTime(slot13.EndTime), DateTimeKind.Local).ToUniversalTime(),
-                SlotAmount = 450000m,
-                TotalAmount = 450000m,
-                DepositPercentSnapshot = 30,
-                DepositAmount = 135000m,
-                PaidAmount = 135000m,
-                CheckedInAt = DateTime.UtcNow,
-                CheckedInByName = "Lễ tân Huỳnh Tấn Phát",
-                HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
-                QrSecret = Guid.NewGuid().ToString("N"),
-                CreatedByUserId = customer.Id
-            };
-            checkedInBooking.Slots.Add(new BookingSlot
-            {
-                CourtId = court1.Id,
-                SlotId = slot13.Id,
-                SlotDate = today,
-                PriceSnapshot = 450000m,
-                Status = BookingSlotStatus.Active
-            });
-
-            await context.Bookings.AddRangeAsync(confirmedBooking, checkedInBooking);
+            await context.Bookings.AddRangeAsync(seedBookings);
             await context.SaveChangesAsync();
         }
 
-        // 11. Seed Nhật ký Audit Log ban đầu
+        // 11. Seed Nhật ký Audit Log đa dạng hành động
         if (!await context.AuditLogs.AnyAsync(a => a.BranchId == branch.Id))
         {
             var admin = await context.Users.FirstOrDefaultAsync(u => u.Email == "admin@sportchain.vn");
-            await context.AuditLogs.AddAsync(new AuditLog
-            {
-                ActorUserId = admin?.Id,
-                ActorRole = "ADMIN",
-                PerformedByName = admin?.FullName ?? "Quản trị viên Hệ thống",
-                BranchId = branch.Id,
-                Action = "SEED_INIT",
-                EntityType = "Branch",
-                EntityId = branch.Id,
-                NewValue = "Khởi tạo dữ liệu chi nhánh & bảng giá trong SQL Server"
-            });
+            var staff = await context.Users.FirstOrDefaultAsync(u => u.Email == "staff.cn1@sportchain.vn");
+            await context.AuditLogs.AddRangeAsync(
+                new AuditLog { ActorUserId = admin?.Id, ActorRole = "ADMIN", PerformedByName = admin?.FullName ?? "Quản trị viên", BranchId = branch.Id, Action = "SEED_INIT", EntityType = "Branch", EntityId = branch.Id, NewValue = "Khởi tạo dữ liệu chi nhánh & 6 sân" },
+                new AuditLog { ActorUserId = admin?.Id, ActorRole = "ADMIN", PerformedByName = admin?.FullName ?? "Quản trị viên", BranchId = branch.Id, Action = "UPDATE_PRICE", EntityType = "PriceRule", EntityId = 1, NewValue = "Cập nhật bảng giá giờ vàng 450.000đ" },
+                new AuditLog { ActorUserId = staff?.Id, ActorRole = "STAFF", PerformedByName = staff?.FullName ?? "Lễ tân", BranchId = branch.Id, Action = "CHECKIN", EntityType = "Booking", EntityId = 2, NewValue = "Check-in đơn BK-002 tại quầy" },
+                new AuditLog { ActorUserId = staff?.Id, ActorRole = "STAFF", PerformedByName = staff?.FullName ?? "Lễ tân", BranchId = branch.Id, Action = "POS_CHECKOUT", EntityType = "Booking", EntityId = 4, NewValue = "Tất toán 100% đơn BK-004 (300.000đ)" },
+                new AuditLog { ActorUserId = staff?.Id, ActorRole = "STAFF", PerformedByName = staff?.FullName ?? "Lễ tân", BranchId = branch.Id, Action = "CANCEL_BOOKING", EntityType = "Booking", EntityId = 8, NewValue = "Hủy đơn BK-008 theo yêu cầu khách" }
+            );
             await context.SaveChangesAsync();
         }
     }
