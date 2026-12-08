@@ -42,14 +42,33 @@ public static class DbInitializer
             }
         }
 
-        // 2. Seed Chi nhánh mẫu (Branch 1)
-        Branch? branch = await context.Branches.FirstOrDefaultAsync(b => b.Id == 1);
+        // 2. Seed Admin User trước (vì Branch.OwnerUserId có FK tới Users.Id)
+        const string legacyHash = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+        var passwordHasher = new PasswordHasher();
+        var adminUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "admin@sportchain.vn");
+        if (adminUser == null)
+        {
+            adminUser = new User
+            {
+                RoleId = 1,
+                FullName = "Quản trị viên Hệ thống",
+                Email = "admin@sportchain.vn",
+                Phone = "0988888888",
+                PasswordHash = passwordHasher.HashPassword("Admin@123"),
+                Status = UserStatus.Active
+            };
+            await context.Users.AddAsync(adminUser);
+            await context.SaveChangesAsync();
+        }
+
+        // 3. Seed Chi nhánh mẫu (không gán cứng Id trên SQL Server IDENTITY)
+        Branch? branch = await context.Branches.FirstOrDefaultAsync(b => b.Name == "Cụm Sân Thể Thao Cầu Giấy")
+            ?? await context.Branches.FirstOrDefaultAsync();
         if (branch == null)
         {
             branch = new Branch
             {
-                Id = 1,
-                OwnerUserId = 1,
+                OwnerUserId = adminUser.Id,
                 Name = "Cụm Sân Thể Thao Cầu Giấy",
                 Address = "Số 1 Duy Tân, Cầu Giấy, Hà Nội",
                 Phone = "0988888888",
@@ -61,24 +80,13 @@ public static class DbInitializer
             await context.SaveChangesAsync();
         }
 
-        // 3. Seed 4 Users mẫu khớp với LoginForm Quick-Account
-        const string legacyHash = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
-        var passwordHasher = new PasswordHasher();
-        if (!await context.Users.AnyAsync(u => u.Email == "admin@sportchain.vn"))
+        // 3b. Seed các tài khoản còn lại (Manager, Staff, Customer)
+        if (!await context.Users.AnyAsync(u => u.Email == "manager.cn1@sportchain.vn"))
         {
             string commonPasswordHash = passwordHasher.HashPassword("Admin@123");
 
             var users = new List<User>
             {
-                new()
-                {
-                    RoleId = 1,
-                    FullName = "Quản trị viên Hệ thống",
-                    Email = "admin@sportchain.vn",
-                    Phone = "0988888888",
-                    PasswordHash = commonPasswordHash,
-                    Status = UserStatus.Active
-                },
                 new()
                 {
                     RoleId = 2,
@@ -129,20 +137,26 @@ public static class DbInitializer
             }
         }
 
-        // 4. Seed Danh mục loại sân thể thao (CourtTypes)
+        // 4. Seed Danh mục loại sân thể thao (CourtTypes - không gán cứng Id trên IDENTITY)
         if (!await context.CourtTypes.AnyAsync())
         {
             var courtTypes = new List<CourtType>
             {
-                new() { Id = 1, Name = "Sân bóng đá 7 người", Icon = "fa-futbol", Description = "Sân cỏ nhân tạo ngoài trời 7 người" },
-                new() { Id = 2, Name = "Sân bóng đá 5 người", Icon = "fa-futbol", Description = "Sân cỏ nhân tạo trong nhà 5 người" },
-                new() { Id = 3, Name = "Sân cầu lông", Icon = "fa-feather", Description = "Sân thảm PVC chống trơn trượt" },
-                new() { Id = 4, Name = "Sân Pickleball", Icon = "fa-table-tennis-paddle-ball", Description = "Sân mặt nhựa acrylic" }
+                new() { Name = "Sân bóng đá 7 người", Icon = "fa-futbol", Description = "Sân cỏ nhân tạo ngoài trời 7 người" },
+                new() { Name = "Sân bóng đá 5 người", Icon = "fa-futbol", Description = "Sân cỏ nhân tạo trong nhà 5 người" },
+                new() { Name = "Sân cầu lông", Icon = "fa-feather", Description = "Sân thảm PVC chống trơn trượt" },
+                new() { Name = "Sân Pickleball", Icon = "fa-table-tennis-paddle-ball", Description = "Sân mặt nhựa acrylic" }
             };
 
             await context.CourtTypes.AddRangeAsync(courtTypes);
             await context.SaveChangesAsync();
         }
+
+        var ctList = await context.CourtTypes.OrderBy(c => c.Id).ToListAsync();
+        var ct7 = ctList.FirstOrDefault(c => c.Name.Contains("7"))?.Id ?? ctList[0].Id;
+        var ct5 = ctList.FirstOrDefault(c => c.Name.Contains("5"))?.Id ?? ctList[0].Id;
+        var ctBadminton = ctList.FirstOrDefault(c => c.Name.Contains("cầu lông"))?.Id ?? ctList[0].Id;
+        var ctPickleball = ctList.FirstOrDefault(c => c.Name.Contains("Pickleball"))?.Id ?? ctList[0].Id;
 
         // 5. Seed 17 Ca hoạt động (06:00 đến 23:00) theo QT01
         if (!await context.TimeSlots.AnyAsync(s => s.BranchId == branch.Id))
@@ -173,12 +187,12 @@ public static class DbInitializer
         {
             var courts = new List<Court>
             {
-                new() { BranchId = branch.Id, CourtTypeId = 1, Name = "Sân bóng 7A", Capacity = 14, Status = CourtStatus.Active },
-                new() { BranchId = branch.Id, CourtTypeId = 1, Name = "Sân bóng 7B", Capacity = 14, Status = CourtStatus.Active },
-                new() { BranchId = branch.Id, CourtTypeId = 2, Name = "Sân bóng 5A", Capacity = 10, Status = CourtStatus.Active },
-                new() { BranchId = branch.Id, CourtTypeId = 3, Name = "Sân cầu lông số 1", Capacity = 4, Status = CourtStatus.Active },
-                new() { BranchId = branch.Id, CourtTypeId = 3, Name = "Sân cầu lông số 2", Capacity = 4, Status = CourtStatus.Maintenance },
-                new() { BranchId = branch.Id, CourtTypeId = 4, Name = "Sân Pickleball số 1", Capacity = 4, Status = CourtStatus.Active }
+                new() { BranchId = branch.Id, CourtTypeId = ct7, Name = "Sân bóng 7A", Capacity = 14, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = ct7, Name = "Sân bóng 7B", Capacity = 14, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = ct5, Name = "Sân bóng 5A", Capacity = 10, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, Name = "Sân cầu lông số 1", Capacity = 4, Status = CourtStatus.Active },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, Name = "Sân cầu lông số 2", Capacity = 4, Status = CourtStatus.Maintenance },
+                new() { BranchId = branch.Id, CourtTypeId = ctPickleball, Name = "Sân Pickleball số 1", Capacity = 4, Status = CourtStatus.Active }
             };
             await context.Courts.AddRangeAsync(courts);
             await context.SaveChangesAsync();
@@ -190,25 +204,25 @@ public static class DbInitializer
             var validFrom = DateOnly.FromDateTime(DateTime.Today.AddDays(-30));
             var priceRules = new List<PriceRule>
             {
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 300000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 450000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 350000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 1, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 500000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct7, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 300000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct7, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 450000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct7, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 350000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct7, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 500000m, ValidFrom = validFrom },
 
-                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 220000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 350000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 260000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 2, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 400000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct5, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 220000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct5, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 350000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct5, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 260000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ct5, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 400000m, ValidFrom = validFrom },
 
-                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 100000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 150000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 120000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 3, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 180000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 100000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 150000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 120000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctBadminton, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 180000m, ValidFrom = validFrom },
 
-                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 140000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 200000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 160000m, ValidFrom = validFrom },
-                new() { BranchId = branch.Id, CourtTypeId = 4, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 220000m, ValidFrom = validFrom }
+                new() { BranchId = branch.Id, CourtTypeId = ctPickleball, SlotType = SlotType.OffPeak, DayType = DayType.Weekday, Price = 140000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctPickleball, SlotType = SlotType.Peak, DayType = DayType.Weekday, Price = 200000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctPickleball, SlotType = SlotType.OffPeak, DayType = DayType.Weekend, Price = 160000m, ValidFrom = validFrom },
+                new() { BranchId = branch.Id, CourtTypeId = ctPickleball, SlotType = SlotType.Peak, DayType = DayType.Weekend, Price = 220000m, ValidFrom = validFrom }
             };
             await context.PriceRules.AddRangeAsync(priceRules);
             await context.SaveChangesAsync();
