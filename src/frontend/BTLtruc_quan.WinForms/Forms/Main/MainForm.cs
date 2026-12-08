@@ -1,0 +1,603 @@
+using System.Drawing.Drawing2D;
+using BTLtruc_quan.Shared.DTOs;
+using BTLtruc_quan.Shared.Enums;
+using BTLtruc_quan.WinForms.Controls.Badges;
+using BTLtruc_quan.WinForms.Controls.Buttons;
+using BTLtruc_quan.WinForms.Controls.Cards;
+using BTLtruc_quan.WinForms.Controls.Common;
+using BTLtruc_quan.WinForms.Controls.Grids;
+using BTLtruc_quan.WinForms.Controls.Inputs;
+using BTLtruc_quan.WinForms.Services.Endpoints;
+using BTLtruc_quan.WinForms.Services.Network;
+using BTLtruc_quan.WinForms.Services.Realtime;
+using FontAwesome.Sharp;
+
+namespace BTLtruc_quan.WinForms.Forms;
+
+public partial class MainForm : Form
+{
+    // =========================================================================
+    // FIELDS & CONTROLS
+    // =========================================================================
+
+    // Layout Containers
+    private Panel _pnlSidebar = null!;
+    private Panel _pnlMainWrapper = null!;
+    private Panel _pnlHeader = null!;
+    private Panel _pnlContent = null!;
+
+    // Sidebar Items
+    private Panel _pnlBrand = null!;
+    private ModernButton _btnNavDashboard = null!;
+    private ModernButton _btnNavSchedule = null!;
+    private ModernButton _btnNavBookings = null!;
+    private ModernButton _btnNavSettings = null!;
+    private Label _lblSidebarFooter = null!;
+
+    // Header Items
+    private Label _lblHeaderTitle = null!;
+    private Label _lblHeaderSubtitle = null!;
+    private ModernButton _btnRefresh = null!;
+    private Label _lblUserShift = null!;
+    private StatusBadge _badgeShiftStatus = null!;
+
+    // Content Pages
+    private Panel _pnlDashboardView = null!;
+    private Panel _pnlScheduleView = null!;
+    private Panel _pnlBookingsView = null!;
+    private Panel _pnlSettingsView = null!;
+
+    // Schedule / Matrix Controls
+    private CourtMatrixGrid _courtMatrixGrid = null!;
+    private DateTimePicker _dtpDate = null!;
+    private ComboBox _cboCourtTypeFilter = null!;
+    private SearchTextBox _txtSearchCourt = null!;
+    private Label _lblMatrixStatusInfo = null!;
+    private CourtGridResponseDto _fullMatrixData = null!;
+
+    // POS & Bookings Management Controls (BTL-21)
+    private string _quickStatusFilter = "All";
+    private DateTimePicker _dtpBookingsDate = null!;
+    private ComboBox _cboBookingStatusFilter = null!;
+    private SearchTextBox _txtSearchBookings = null!;
+    private DataGridView _dgvBookings = null!;
+    private EmptyStateControl _emptyBookingsState = null!;
+    private Label _lblBookingsSummary = null!;
+    private List<BookingDto> _allBookingsData = new();
+
+    // Network & Realtime Services
+    private CourtRealtimeClient? _courtRealtimeClient;
+    private bool _isBackendHttpOnline = false;
+
+    // Current State
+    private int _currentNavigationIndex = 0; // 0: Dashboard, 1: Schedule, 2: Bookings, 3: Settings
+    public bool IsLogoutRequested { get; private set; }
+
+    // =========================================================================
+    // CONSTRUCTOR & INITIALIZATION
+    // =========================================================================
+
+    public MainForm()
+    {
+        InitializeComponent();
+        DoubleBuffered = true;
+
+        // Chỉ kích hoạt DevMode nếu chưa có phiên đăng nhập hợp lệ
+        if (!UserSession.IsLoggedIn)
+        {
+            UserSession.EnableDevMode();
+        }
+        UserSession.OnSessionExpired += HandleSessionExpired;
+
+        BuildMainLayout();
+        _fullMatrixData = GenerateMockData(DateTime.Today);
+        ApplyCourtMatrixFilter();
+        NavigateTo(0); // Mặc định mở Dashboard
+        ApplyRolePermissions();
+
+        KeyPreview = true;
+        KeyDown += (s, e) =>
+        {
+            if (e.KeyCode == Keys.F1)
+            {
+                e.Handled = true;
+                if (_currentNavigationIndex == 1 && _txtSearchCourt != null)
+                    _txtSearchCourt.Focus();
+                else if (_currentNavigationIndex == 2 && _txtSearchBookings != null)
+                    _txtSearchBookings.Focus();
+            }
+        };
+    }
+
+    // =========================================================================
+    // 1. DỰNG LAYOUT TỔNG THỂ (SIDEBAR - HEADER - CONTENT)
+    // =========================================================================
+
+    private void BuildMainLayout()
+    {
+        float factor = DpiHelper.GetScaleFactor(this);
+
+        SuspendLayout();
+
+        // ---------------------------------------------------------------------
+        // 1. SIDEBAR (BÊN TRÁI - CHIẾM TRỌN 100% CHIỀU CAO TỪ ĐỈNH ĐẾN ĐÁY)
+        // ---------------------------------------------------------------------
+        int sidebarWidth = DpiHelper.Scale(240, factor);
+        _pnlSidebar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = sidebarWidth,
+            BackColor = UITheme.DarkNavy,
+            Padding = new Padding(0)
+        };
+        BuildSidebar(factor);
+
+        // ---------------------------------------------------------------------
+        // 2. MAIN WRAPPER (CHỨA HEADER & CONTENT BÊN PHẢI SIDEBAR)
+        // ---------------------------------------------------------------------
+        _pnlMainWrapper = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UITheme.LightBackground
+        };
+
+        // 3. HEADER (NẰM Ở ĐỈNH CỦA MAIN WRAPPER)
+        int headerHeight = DpiHelper.Scale(72, factor);
+        _pnlHeader = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = headerHeight,
+            BackColor = Color.White
+        };
+        _pnlHeader.Paint += (s, e) =>
+        {
+            using var borderPen = new Pen(UITheme.BorderColor, 1f);
+            e.Graphics.DrawLine(borderPen, 0, _pnlHeader.Height - 1, _pnlHeader.Width, _pnlHeader.Height - 1);
+        };
+        BuildHeader(factor);
+
+        // 4. CONTENT (BÊN DƯỚI HEADER)
+        _pnlContent = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UITheme.LightBackground
+        };
+
+        BuildDashboardPage(factor);
+        BuildSchedulePage(factor);
+        BuildBookingsPage(factor);
+        BuildSettingsPage(factor);
+
+        _pnlContent.Controls.Add(_pnlDashboardView);
+        _pnlContent.Controls.Add(_pnlScheduleView);
+        _pnlContent.Controls.Add(_pnlBookingsView);
+        _pnlContent.Controls.Add(_pnlSettingsView);
+
+        // Ráp Header và Content vào MainWrapper
+        _pnlMainWrapper.Controls.Add(_pnlContent); // Fill
+        _pnlMainWrapper.Controls.Add(_pnlHeader);  // Top
+        _pnlHeader.SendToBack();
+        _pnlContent.BringToFront();
+
+        // Ráp Sidebar và MainWrapper lên Form chính
+        Controls.Add(_pnlMainWrapper); // Fill
+        Controls.Add(_pnlSidebar);     // Left (Full Height)
+        _pnlSidebar.SendToBack();
+        _pnlMainWrapper.BringToFront();
+
+        ResumeLayout(false);
+        PerformLayout();
+    }
+
+    // =========================================================================
+    // 2. XÂY DỰNG SIDEBAR
+    // =========================================================================
+
+    private void BuildSidebar(float factor)
+    {
+        // 1. BRAND PANEL (TOP)
+        int brandHeight = DpiHelper.Scale(80, factor);
+        _pnlBrand = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = brandHeight,
+            BackColor = UITheme.DarkNavy,
+            Padding = new Padding(DpiHelper.Scale(16, factor), DpiHelper.Scale(14, factor), DpiHelper.Scale(16, factor), DpiHelper.Scale(10, factor))
+        };
+        _pnlBrand.Paint += (s, e) =>
+        {
+            using var linePen = new Pen(UITheme.NavySurface, 1f);
+            e.Graphics.DrawLine(linePen, DpiHelper.Scale(16, factor), _pnlBrand.Height - 1, _pnlBrand.Width - DpiHelper.Scale(16, factor), _pnlBrand.Height - 1);
+        };
+
+        var brandIcon = new IconPictureBox
+        {
+            IconChar = IconChar.Trophy,
+            IconColor = UITheme.Primary,
+            IconSize = DpiHelper.Scale(32, factor),
+            Size = new Size(DpiHelper.Scale(36, factor), DpiHelper.Scale(36, factor)),
+            Location = new Point(DpiHelper.Scale(16, factor), DpiHelper.Scale(20, factor)),
+            BackColor = Color.Transparent
+        };
+
+        var lblBrandTitle = new Label
+        {
+            Text = "SPORTCHAIN VN",
+            UseMnemonic = false,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", Math.Max(10f, 11.5f * factor), FontStyle.Bold),
+            Location = new Point(DpiHelper.Scale(56, factor), DpiHelper.Scale(17, factor)),
+            AutoSize = true
+        };
+
+        var lblBrandSubtitle = new Label
+        {
+            Text = "Hệ Thống Quản Lý Sân",
+            UseMnemonic = false,
+            ForeColor = UITheme.TextMuted,
+            Font = new Font("Segoe UI", Math.Max(7.5f, 8.5f * factor), FontStyle.Regular),
+            Location = new Point(DpiHelper.Scale(57, factor), DpiHelper.Scale(39, factor)),
+            AutoSize = true
+        };
+
+        _pnlBrand.Controls.AddRange(new Control[] { brandIcon, lblBrandTitle, lblBrandSubtitle });
+
+        // 2. MENU BUTTONS CONTAINER
+        var pnlNavMenu = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UITheme.DarkNavy,
+            Padding = new Padding(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor), DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor)),
+            AutoScroll = true
+        };
+
+        int btnHeight = DpiHelper.Scale(46, factor);
+        int btnSpacing = DpiHelper.Scale(6, factor);
+
+        _btnNavDashboard = CreateNavButton("  Tổng quan & Thống kê", IconChar.ChartPie, factor, btnHeight);
+        _btnNavDashboard.Click += (s, e) => NavigateTo(0);
+
+        _btnNavSchedule = CreateNavButton("  Sơ đồ sân trực quan", IconChar.CalendarDays, factor, btnHeight);
+        _btnNavSchedule.Click += (s, e) => NavigateTo(1);
+
+        _btnNavBookings = CreateNavButton("  Quản lý đặt sân", IconChar.Receipt, factor, btnHeight);
+        _btnNavBookings.Click += (s, e) => NavigateTo(2);
+
+        _btnNavSettings = CreateNavButton("  Cài đặt & Chi nhánh", IconChar.Gear, factor, btnHeight);
+        _btnNavSettings.Click += (s, e) => NavigateTo(3);
+
+        // Xếp các nút từ trên xuống dưới
+        _btnNavSettings.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 3 * (btnHeight + btnSpacing));
+        _btnNavBookings.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 2 * (btnHeight + btnSpacing));
+        _btnNavSchedule.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 1 * (btnHeight + btnSpacing));
+        _btnNavDashboard.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor));
+
+        pnlNavMenu.Controls.AddRange(new Control[] { _btnNavDashboard, _btnNavSchedule, _btnNavBookings, _btnNavSettings });
+
+        // 3. FOOTER INFO
+        int footerHeight = DpiHelper.Scale(64, factor);
+        var pnlSidebarFooter = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = footerHeight,
+            BackColor = UITheme.DarkNavy,
+            Padding = new Padding(DpiHelper.Scale(16, factor), DpiHelper.Scale(10, factor), DpiHelper.Scale(16, factor), DpiHelper.Scale(10, factor))
+        };
+        pnlSidebarFooter.Paint += (s, e) =>
+        {
+            using var linePen = new Pen(UITheme.NavySurface, 1f);
+            e.Graphics.DrawLine(linePen, DpiHelper.Scale(16, factor), 0, pnlSidebarFooter.Width - DpiHelper.Scale(16, factor), 0);
+        };
+
+        _lblSidebarFooter = new Label
+        {
+            Text = "Chi nhánh: Quận 7 - TP.HCM\nSportChain v1.0 • .NET 8 WinForms",
+            UseMnemonic = false,
+            ForeColor = UITheme.TextMuted,
+            Font = new Font("Segoe UI", Math.Max(7f, 8f * factor), FontStyle.Regular),
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        pnlSidebarFooter.Controls.Add(_lblSidebarFooter);
+
+        _pnlSidebar.Controls.Add(pnlNavMenu);
+        _pnlSidebar.Controls.Add(pnlSidebarFooter);
+        _pnlSidebar.Controls.Add(_pnlBrand);
+
+        _pnlBrand.SendToBack();
+        pnlSidebarFooter.SendToBack();
+        pnlNavMenu.BringToFront();
+    }
+
+    private ModernButton CreateNavButton(string text, IconChar icon, float factor, int height)
+    {
+        return new ModernButton
+        {
+            Text = text,
+            IconChar = icon,
+            IconColor = UITheme.TextMuted,
+            IconSize = DpiHelper.Scale(18, factor),
+            TextAlign = ContentAlignment.MiddleLeft,
+            ImageAlign = ContentAlignment.MiddleLeft,
+            BackgroundColor = Color.Transparent,
+            HoverColor = UITheme.NavySurface,
+            ForeColor = UITheme.TextLight,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
+            CornerRadius = 8,
+            Size = new Size(DpiHelper.Scale(216, factor), height),
+            Cursor = Cursors.Hand
+        };
+    }
+
+    // =========================================================================
+    // 3. XÂY DỰNG HEADER
+    // =========================================================================
+
+    private void BuildHeader(float factor)
+    {
+        int headerHeight = DpiHelper.Scale(72, factor);
+
+        // Bên Phải: Nút làm mới + Thông tin ca trực (Dùng FlowLayoutPanel chống chồng chéo, tự co dãn)
+        var rightContainer = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, (headerHeight - DpiHelper.Scale(36, factor)) / 2, DpiHelper.Scale(20, factor), 0)
+        };
+
+        int btnWidth = DpiHelper.Scale(110, factor);
+        int btnHeight = DpiHelper.Scale(36, factor);
+
+        _btnRefresh = new ModernButton
+        {
+            Text = " Làm mới",
+            IconChar = IconChar.Rotate,
+            IconColor = UITheme.PrimaryDark,
+            IconSize = DpiHelper.Scale(15, factor),
+            BackgroundColor = UITheme.PrimaryLight,
+            HoverColor = ColorTranslator.FromHtml("#A7F3D0"),
+            ForeColor = UITheme.PrimaryDark,
+            CornerRadius = 8,
+            Size = new Size(btnWidth, btnHeight),
+            Margin = new Padding(0, 0, DpiHelper.Scale(18, factor), 0),
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        _btnRefresh.Click += async (s, e) =>
+        {
+            await CheckBackendHealthAsync();
+            await LoadMatrixDataAsync();
+            await LoadBookingsDataAsync();
+            MessageBox.Show("Dữ liệu ca sân và thống kê vừa được đồng bộ thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+
+        _lblUserShift = new Label
+        {
+            Text = "👤 Lễ tân Ca 1 (Huỳnh Tấn Phát)",
+            UseMnemonic = false,
+            ForeColor = UITheme.TextPrimary,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
+            AutoSize = true,
+            Margin = new Padding(0, DpiHelper.Scale(8, factor), DpiHelper.Scale(10, factor), 0)
+        };
+
+        int badgeHeight = DpiHelper.Scale(26, factor);
+        _badgeShiftStatus = new StatusBadge
+        {
+            Size = new Size(DpiHelper.Scale(80, factor), badgeHeight),
+            Margin = new Padding(0, DpiHelper.Scale(5, factor), 0, 0),
+            ShowDot = true
+        };
+        _badgeShiftStatus.SetStatus("Available", "Online");
+
+        rightContainer.Controls.AddRange(new Control[] { _btnRefresh, _lblUserShift, _badgeShiftStatus });
+
+        if (UserSession.IsDevMode)
+        {
+            var btnSwitchRoleDev = new ModernButton
+            {
+                Text = "Đổi Role (Dev)",
+                IconChar = IconChar.UserShield,
+                IconSize = 14,
+                BackgroundColor = UITheme.LightBackground,
+                HoverColor = UITheme.HoverBackground,
+                BorderColor = UITheme.BorderColor,
+                BorderSize = 1f,
+                ForeColor = UITheme.TextPrimary,
+                IconColor = UITheme.PrimaryDark,
+                Size = new Size(DpiHelper.Scale(120, factor), DpiHelper.Scale(28, factor)),
+                CornerRadius = 6,
+                Font = new Font("Segoe UI Semibold", Math.Max(7.8f, 8.2f * factor), FontStyle.Bold),
+                Margin = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), 0, 0),
+                UseMnemonic = false
+            };
+            btnSwitchRoleDev.Click += (s, e) =>
+            {
+                UserSession.Role = UserSession.Role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                    ? "Receptionist"
+                    : "Admin";
+                ApplyRolePermissions();
+            };
+            rightContainer.Controls.Add(btnSwitchRoleDev);
+        }
+
+        var btnLogout = new ModernButton
+        {
+            Text = " Đăng xuất",
+            IconChar = IconChar.RightFromBracket,
+            IconSize = 14,
+            BackgroundColor = UITheme.LightBackground,
+            HoverColor = ColorTranslator.FromHtml("#FEE2E2"),
+            BorderColor = UITheme.BorderColor,
+            BorderSize = 1f,
+            ForeColor = ColorTranslator.FromHtml("#B91C1C"),
+            IconColor = ColorTranslator.FromHtml("#B91C1C"),
+            Size = new Size(DpiHelper.Scale(105, factor), DpiHelper.Scale(28, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(7.8f, 8.2f * factor), FontStyle.Bold),
+            Margin = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), 0, 0),
+            UseMnemonic = false,
+            Cursor = Cursors.Hand
+        };
+        btnLogout.Click += (s, e) =>
+        {
+            IsLogoutRequested = true;
+            Close();
+        };
+        rightContainer.Controls.Add(btnLogout);
+
+        // Bên Trái: Tiêu đề trang & Breadcrumb
+        var titleContainer = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent
+        };
+
+        _lblHeaderTitle = new Label
+        {
+            Text = "📊 TỔNG QUAN & THỐNG KÊ CHI NHÁNH",
+            UseMnemonic = false,
+            ForeColor = UITheme.TextPrimary,
+            Font = new Font("Segoe UI", Math.Max(12f, 13.5f * factor), FontStyle.Bold),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(12, factor)),
+            Size = new Size(DpiHelper.Scale(480, factor), DpiHelper.Scale(28, factor)),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            AutoSize = false,
+            AutoEllipsis = true
+        };
+
+        _lblHeaderSubtitle = new Label
+        {
+            Text = "Trang chủ  ›  SportChain Quận 7  ›  Bảng điều khiển trung tâm",
+            UseMnemonic = false,
+            ForeColor = ColorTranslator.FromHtml("#475569"),
+            Font = new Font("Segoe UI", Math.Max(9f, 9.8f * factor), FontStyle.Regular),
+            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(42, factor)),
+            AutoSize = true
+        };
+
+        titleContainer.Controls.Add(_lblHeaderTitle);
+        titleContainer.Controls.Add(_lblHeaderSubtitle);
+
+        _pnlHeader.Controls.Add(titleContainer); // Fill
+        _pnlHeader.Controls.Add(rightContainer); // Right
+        rightContainer.SendToBack();
+        titleContainer.BringToFront();
+    }
+
+    // =========================================================================
+    // 8. ĐIỀU HƯỚNG VÀ CHUYỂN TRANG
+    // =========================================================================
+
+    private void NavigateTo(int index)
+    {
+        _currentNavigationIndex = index;
+
+        // Reset màu sắc tất cả các nút Sidebar
+        ResetNavButton(_btnNavDashboard, IconChar.ChartPie);
+        ResetNavButton(_btnNavSchedule, IconChar.CalendarDays);
+        ResetNavButton(_btnNavBookings, IconChar.Receipt);
+        ResetNavButton(_btnNavSettings, IconChar.Gear);
+
+        // Ẩn tất cả các view
+        _pnlDashboardView.Visible = false;
+        _pnlScheduleView.Visible = false;
+        _pnlBookingsView.Visible = false;
+        _pnlSettingsView.Visible = false;
+
+        switch (index)
+        {
+            case 0:
+                SetActiveNavButton(_btnNavDashboard);
+                _pnlDashboardView.Visible = true;
+                _pnlDashboardView.BringToFront();
+                _lblHeaderTitle.Text = "📊 TỔNG QUAN & THỐNG KÊ CHI NHÁNH";
+                _lblHeaderSubtitle.Text = "Trang chủ  ›  SportChain Quận 7  ›  Bảng điều khiển trung tâm";
+                break;
+
+            case 1:
+                SetActiveNavButton(_btnNavSchedule);
+                _pnlScheduleView.Visible = true;
+                _pnlScheduleView.BringToFront();
+                _lblHeaderTitle.Text = "🏟️ SƠ ĐỒ MA TRẬN SÂN THỂ THAO TRỰC QUAN";
+                _lblHeaderSubtitle.Text = "Sơ đồ sân trực quan  ›  SportChain Quận 7  ›  Lưới phân bổ ca trực quan";
+                break;
+
+            case 2:
+                SetActiveNavButton(_btnNavBookings);
+                _pnlBookingsView.Visible = true;
+                _pnlBookingsView.BringToFront();
+                _lblHeaderTitle.Text = "📑 QUẢN LÝ ĐẶT SÂN & HÓA ĐƠN CA TRỰC";
+                _lblHeaderSubtitle.Text = "Quản lý đặt sân  ›  SportChain Quận 7  ›  Hóa đơn & Đặt cọc";
+                _ = LoadBookingsDataAsync();
+                break;
+
+            case 3:
+                SetActiveNavButton(_btnNavSettings);
+                _pnlSettingsView.Visible = true;
+                _pnlSettingsView.BringToFront();
+                _lblHeaderTitle.Text = "⚙️ QUẢN TRỊ CHI NHÁNH & AUDIT LOG";
+                _lblHeaderSubtitle.Text = "Quản trị  ›  SportChain  ›  Sân, Bảng giá & Nhật ký hệ thống";
+                _ = LoadAdminViewsAsync();
+                break;
+        }
+    }
+
+    private void SetActiveNavButton(ModernButton btn)
+    {
+        btn.BackgroundColor = UITheme.Primary;
+        btn.HoverColor = UITheme.PrimaryDark;
+        btn.ForeColor = Color.White;
+        btn.IconColor = Color.White;
+    }
+
+    private void ResetNavButton(ModernButton btn, IconChar icon)
+    {
+        btn.BackgroundColor = Color.Transparent;
+        btn.HoverColor = UITheme.NavySurface;
+        btn.ForeColor = UITheme.TextLight;
+        btn.IconColor = UITheme.TextMuted;
+    }
+
+    public static bool IsAdminRole(string? role)
+    {
+        if (string.IsNullOrWhiteSpace(role)) return false;
+        return role.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+               role.Equals("BranchManager", StringComparison.OrdinalIgnoreCase) ||
+               role.Equals("Manager", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ApplyRolePermissions()
+    {
+        bool isReceptionist = UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) ||
+                              UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase);
+        bool isCustomer = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
+        bool canAccessAdmin = IsAdminRole(UserSession.Role);
+
+        if (_btnNavSettings != null)
+        {
+            _btnNavSettings.Visible = canAccessAdmin;
+        }
+
+        if (!canAccessAdmin && _currentNavigationIndex == 3)
+        {
+            NavigateTo(0);
+        }
+
+        if (_lblUserShift != null)
+        {
+            _lblUserShift.AutoEllipsis = true;
+            _lblUserShift.MaximumSize = new Size(DpiHelper.Scale(260, DpiHelper.GetScaleFactor(this)), 0);
+            _lblUserShift.Text = isReceptionist
+                ? $"👤 Lễ tân ({UserSession.FullName})"
+                : isCustomer
+                    ? $"🙋 Khách hàng ({UserSession.FullName})"
+                    : $"👑 {UserSession.Role} ({UserSession.FullName})";
+        }
+    }
+
+}

@@ -1,0 +1,442 @@
+using System.Drawing.Drawing2D;
+using BTLtruc_quan.Shared.DTOs;
+using BTLtruc_quan.Shared.Enums;
+using BTLtruc_quan.WinForms.Controls.Badges;
+using BTLtruc_quan.WinForms.Controls.Buttons;
+using BTLtruc_quan.WinForms.Controls.Cards;
+using BTLtruc_quan.WinForms.Controls.Common;
+using BTLtruc_quan.WinForms.Controls.Grids;
+using BTLtruc_quan.WinForms.Controls.Inputs;
+using BTLtruc_quan.WinForms.Controls.Views;
+using BTLtruc_quan.WinForms.Services.Endpoints;
+using BTLtruc_quan.WinForms.Services.Network;
+using BTLtruc_quan.WinForms.Services.Realtime;
+using FontAwesome.Sharp;
+
+namespace BTLtruc_quan.WinForms.Forms;
+
+public partial class MainForm : Form
+{
+    // =========================================================================
+    // 6. TRANG 3: QUẢN LÝ ĐẶT SÂN & LỊCH SỬ HÓA ĐƠN (MỤC 7.3)
+    // =========================================================================
+
+    private void BuildBookingsPage(float factor)
+    {
+        _pnlBookingsView = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UITheme.LightBackground
+        };
+
+        // 1. THANH TÌM KIẾM & BỘ LỌC HÓA ĐƠN
+        int topBarHeight = DpiHelper.Scale(60, factor);
+        var filterBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = topBarHeight,
+            BackColor = Color.White,
+            Padding = new Padding(DpiHelper.Scale(16, factor), DpiHelper.Scale(12, factor), DpiHelper.Scale(16, factor), DpiHelper.Scale(12, factor))
+        };
+        filterBar.Paint += (s, e) =>
+        {
+            using var borderPen = new Pen(UITheme.BorderColor, 1f);
+            e.Graphics.DrawLine(borderPen, 0, filterBar.Height - 1, filterBar.Width, filterBar.Height - 1);
+        };
+
+        var leftFilterFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.Transparent
+        };
+
+        var lblDate = new Label
+        {
+            Text = "📅 Ngày:",
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            ForeColor = UITheme.TextPrimary,
+            AutoSize = true,
+            Margin = new Padding(0, DpiHelper.Scale(7, factor), DpiHelper.Scale(6, factor), 0),
+            UseMnemonic = false
+        };
+
+        _dtpBookingsDate = new DateTimePicker
+        {
+            Format = DateTimePickerFormat.Custom,
+            CustomFormat = "dd/MM/yyyy",
+            Value = DateTime.Today,
+            Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
+            Size = new Size(DpiHelper.Scale(125, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(14, factor), 0)
+        };
+        _dtpBookingsDate.ValueChanged += async (s, e) => await LoadBookingsDataAsync();
+
+        var lblStatus = new Label
+        {
+            Text = "Trạng thái:",
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            ForeColor = UITheme.TextPrimary,
+            AutoSize = true,
+            Margin = new Padding(0, DpiHelper.Scale(7, factor), DpiHelper.Scale(6, factor), 0),
+            UseMnemonic = false
+        };
+
+        _cboBookingStatusFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
+            Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(14, factor), 0)
+        };
+        _cboBookingStatusFilter.Items.AddRange(new object[]
+        {
+            "Tất cả trạng thái",
+            "Chờ cọc (Pending)",
+            "Đã cọc 30% (Confirmed)",
+            "Đang đá (InUse)",
+            "Đã tất toán 100% (Completed)",
+            "Đã hủy (Cancelled)"
+        });
+        _cboBookingStatusFilter.SelectedIndex = 0;
+        _cboBookingStatusFilter.SelectedIndexChanged += (s, e) => FilterBookingsGrid();
+
+        _txtSearchBookings = new SearchTextBox
+        {
+            PlaceholderText = "Tìm theo mã đơn, khách hàng, SĐT...",
+            Size = new Size(DpiHelper.Scale(280, factor), DpiHelper.Scale(34, factor)),
+            MinimumSize = new Size(DpiHelper.Scale(240, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(14, factor), 0)
+        };
+        _txtSearchBookings.SearchSubmitted += (s, q) => FilterBookingsGrid();
+        _txtSearchBookings.TextChanged += (s, e) => FilterBookingsGrid();
+
+        leftFilterFlow.Controls.AddRange(new Control[] { lblDate, _dtpBookingsDate, lblStatus, _cboBookingStatusFilter, _txtSearchBookings });
+
+        // Nút hành động bên phải
+        var rightActionFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.Transparent
+        };
+
+        var btnOpenPos = new ModernButton
+        {
+            Text = "Mở Quầy POS",
+            IconChar = IconChar.CashRegister,
+            IconSize = 16,
+            BackgroundColor = UITheme.Primary,
+            HoverColor = UITheme.PrimaryDark,
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(140, factor), DpiHelper.Scale(36, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            UseMnemonic = false
+        };
+        btnOpenPos.Click += (s, e) => OpenPosDialog();
+
+        var btnPrintReceipt = new ModernButton
+        {
+            Text = "In Hóa Đơn Tạm",
+            IconChar = IconChar.Print,
+            IconSize = 16,
+            BackgroundColor = UITheme.NavySurface,
+            HoverColor = UITheme.DarkNavy,
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(150, factor), DpiHelper.Scale(36, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            UseMnemonic = false
+        };
+        btnPrintReceipt.Click += (s, e) => ShowSelectedInvoicePreview();
+
+        rightActionFlow.Controls.AddRange(new Control[] { btnOpenPos, btnPrintReceipt });
+
+        filterBar.Controls.Add(rightActionFlow);
+        filterBar.Controls.Add(leftFilterFlow);
+
+        // 2. THANH THỐNG KÊ TỔNG KẾT DƯỚI ĐÁY
+        int bottomHeight = DpiHelper.Scale(38, factor);
+        var bottomStatus = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = bottomHeight,
+            BackColor = UITheme.NavySurface,
+            Padding = new Padding(DpiHelper.Scale(16, factor), 0, DpiHelper.Scale(16, factor), 0)
+        };
+
+        _lblBookingsSummary = new Label
+        {
+            Text = "📊 Đang tải danh sách đơn đặt sân...",
+            Font = new Font("Segoe UI", Math.Max(8f, 9f * factor), FontStyle.Regular),
+            ForeColor = UITheme.TextLight,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        bottomStatus.Controls.Add(_lblBookingsSummary);
+
+        // 3. KHUNG BẢNG DỮ LIỆU & EMPTY STATE
+        var pnlGridContainer = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(DpiHelper.Scale(16, factor)),
+            BackColor = UITheme.LightBackground
+        };
+
+        _dgvBookings = new DataGridView
+        {
+            Dock = DockStyle.Fill,
+            BackgroundColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false,
+            ReadOnly = true,
+            RowHeadersVisible = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            EnableHeadersVisualStyles = false,
+            GridColor = UITheme.BorderColor
+        };
+        _dgvBookings.ColumnHeadersDefaultCellStyle.BackColor = UITheme.LightBackground;
+        _dgvBookings.ColumnHeadersDefaultCellStyle.ForeColor = UITheme.TextPrimary;
+        _dgvBookings.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold);
+        _dgvBookings.ColumnHeadersHeight = DpiHelper.Scale(48, factor);
+        _dgvBookings.DefaultCellStyle.Font = new Font("Segoe UI", Math.Max(8.5f, 9f * factor), FontStyle.Regular);
+        _dgvBookings.DefaultCellStyle.ForeColor = UITheme.TextPrimary;
+        _dgvBookings.DefaultCellStyle.SelectionBackColor = UITheme.PrimaryLight;
+        _dgvBookings.DefaultCellStyle.SelectionForeColor = UITheme.TextPrimary;
+        _dgvBookings.RowTemplate.Height = DpiHelper.Scale(34, factor);
+        _dgvBookings.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mã Đơn", FillWeight = 12 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Khách Hàng", FillWeight = 20 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Số Điện Thoại", FillWeight = 16 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Sân Thi Đấu & Khung Giờ", FillWeight = 28 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tổng Tiền", FillWeight = 15 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đã Cọc (30%)", FillWeight = 15 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Còn Lại", FillWeight = 15 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trạng Thái", FillWeight = 24 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Ngày Đặt", FillWeight = 15 });
+
+        _dgvBookings.CellFormatting += (s, e) =>
+        {
+            if (e.ColumnIndex == 7 && e.Value != null) // Trạng thái
+            {
+                string val = e.Value.ToString() ?? "";
+                if (val.Contains("thi đấu") || val.Contains("InUse") || val.Contains("Đang đá"))
+                {
+                    e.CellStyle!.ForeColor = UITheme.StatusInUse;
+                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                }
+                else if (val.Contains("Đã cọc") || val.Contains("Confirmed"))
+                {
+                    e.CellStyle!.ForeColor = UITheme.StatusConfirmed;
+                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                }
+                else if (val.Contains("tất toán") || val.Contains("Completed"))
+                {
+                    e.CellStyle!.ForeColor = UITheme.StatusAvailable;
+                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                }
+                else if (val.Contains("hủy") || val.Contains("Cancelled"))
+                {
+                    e.CellStyle!.ForeColor = UITheme.TextMuted;
+                }
+                else if (val.Contains("Chờ cọc") || val.Contains("Holding"))
+                {
+                    e.CellStyle!.ForeColor = UITheme.StatusPendingPayment;
+                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                }
+            }
+        };
+
+        _dgvBookings.CellDoubleClick += (s, e) =>
+        {
+            if (e.RowIndex >= 0 && e.RowIndex < _dgvBookings.Rows.Count)
+            {
+                var booking = _dgvBookings.Rows[e.RowIndex].Tag as BookingDto;
+                if (booking != null)
+                {
+                    if (booking.BookingStatus == BookingStatus.Completed)
+                        ShowSelectedInvoicePreview();
+                    else
+                        OpenPosDialog(null, null, null, booking.BookingStatus == BookingStatus.CheckedIn ? 1 : 0);
+                }
+            }
+        };
+
+        _emptyBookingsState = new EmptyStateControl
+        {
+            Dock = DockStyle.Fill,
+            Icon = IconChar.Receipt,
+            Title = "Không tìm thấy đơn đặt sân nào",
+            Description = "Không có đơn đặt sân nào khớp với từ khóa tìm kiếm hoặc ngày được chọn.\nBạn có thể tạo đơn đặt mới trực tiếp tại Quầy POS.",
+            ActionButtonText = "Mở Quầy POS Tạo Đơn Mới",
+            ShowActionButton = true,
+            Visible = false
+        };
+        _emptyBookingsState.ActionClick += (s, e) => OpenPosDialog();
+
+        pnlGridContainer.Controls.Add(_dgvBookings);
+        pnlGridContainer.Controls.Add(_emptyBookingsState);
+
+        _pnlBookingsView.Controls.Add(pnlGridContainer);
+        _pnlBookingsView.Controls.Add(filterBar);
+        _pnlBookingsView.Controls.Add(bottomStatus);
+    }
+
+    private async Task LoadBookingsDataAsync()
+    {
+        var selectedDate = _dtpBookingsDate?.Value.Date ?? DateTime.Today;
+        int branchId = UserSession.BranchId;
+
+        try
+        {
+            _allBookingsData = await BookingApiService.GetBookingsAsync(branchId, selectedDate);
+        }
+        catch
+        {
+            _allBookingsData = BookingApiService.GenerateMockBookings(branchId, selectedDate);
+        }
+
+        FilterBookingsGrid();
+    }
+
+    private void FilterBookingsGrid()
+    {
+        if (_dgvBookings == null) return;
+
+        string query = _txtSearchBookings?.Text.Trim().ToLowerInvariant() ?? "";
+        int statusIdx = _cboBookingStatusFilter?.SelectedIndex ?? 0;
+
+        var filtered = _allBookingsData.Where(b =>
+        {
+            bool matchQuery = string.IsNullOrWhiteSpace(query) ||
+                              b.BookingCode.ToLowerInvariant().Contains(query) ||
+                              b.CustomerName.ToLowerInvariant().Contains(query) ||
+                              b.CustomerPhone.ToLowerInvariant().Contains(query) ||
+                              b.Details.Any(d => d.CourtName.ToLowerInvariant().Contains(query));
+
+            if (!matchQuery) return false;
+
+            return statusIdx switch
+            {
+                1 => b.BookingStatus == BookingStatus.Holding,
+                2 => b.BookingStatus == BookingStatus.Confirmed,
+                3 => b.BookingStatus == BookingStatus.CheckedIn,
+                4 => b.BookingStatus == BookingStatus.Completed,
+                5 => b.BookingStatus == BookingStatus.Cancelled,
+                _ => true
+            };
+        }).ToList();
+
+        _dgvBookings.Rows.Clear();
+
+        foreach (var b in filtered)
+        {
+            string courts = string.Join(", ", b.Details.Select(d => $"{d.CourtName} ({d.TimeSlotDisplayName})"));
+            if (string.IsNullOrEmpty(courts)) courts = "Sân 5-A (Bắc) (17:00 - 18:00)";
+
+            string statusText = b.BookingStatus switch
+            {
+                BookingStatus.Holding => "Chờ cọc",
+                BookingStatus.Confirmed => "Đã cọc 30%",
+                BookingStatus.CheckedIn => "Đang thi đấu",
+                BookingStatus.Completed => "Đã tất toán",
+                BookingStatus.Cancelled => "Đã hủy",
+                _ => b.BookingStatus.ToString()
+            };
+
+            int rowIdx = _dgvBookings.Rows.Add(
+                b.BookingCode,
+                b.CustomerName,
+                b.CustomerPhone,
+                courts,
+                b.TotalAmount.ToString("N0") + " đ",
+                b.DepositAmount.ToString("N0") + " đ",
+                b.RemainingAmount.ToString("N0") + " đ",
+                statusText,
+                b.CreatedAt.ToString("HH:mm - dd/MM")
+            );
+
+            _dgvBookings.Rows[rowIdx].Tag = b;
+        }
+
+        bool hasData = filtered.Count > 0;
+        _dgvBookings.Visible = hasData;
+        _emptyBookingsState.Visible = !hasData;
+
+        decimal totalRevenue = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.TotalAmount);
+        decimal depositCollected = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.DepositAmount);
+        int expiredHoldingCount = filtered.Count(b => b.BookingStatus == BookingStatus.Holding && (DateTime.Now - b.CreatedAt).TotalMinutes > 15);
+        string antiSpamWarning = expiredHoldingCount > 0
+            ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
+            : string.Empty;
+        _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
+    }
+
+    private void ShowSelectedInvoicePreview()
+    {
+        BookingDto? selectedBooking = null;
+        if (_dgvBookings.SelectedRows.Count > 0)
+        {
+            selectedBooking = _dgvBookings.SelectedRows[0].Tag as BookingDto;
+        }
+
+        if (selectedBooking == null && _allBookingsData.Count > 0)
+        {
+            selectedBooking = _allBookingsData[0];
+        }
+
+        if (selectedBooking == null)
+        {
+            MessageBox.Show("Vui lòng chọn một đơn đặt sân trên bảng để xem trước hóa đơn.", "Chưa chọn đơn", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var invoice = new InvoiceDto
+        {
+            InvoiceCode = $"HD-{DateTime.Today:yyyyMMdd}-{selectedBooking.Id:D3}",
+            BookingCode = selectedBooking.BookingCode,
+            BranchId = selectedBooking.BranchId,
+            BranchName = selectedBooking.BranchName,
+            CustomerName = selectedBooking.CustomerName,
+            CustomerPhone = selectedBooking.CustomerPhone,
+            CourtFee = selectedBooking.TotalAmount,
+            ServiceFee = 35000,
+            DiscountAmount = 0,
+            DepositPaid = selectedBooking.DepositAmount,
+            CashGiven = selectedBooking.TotalAmount + 35000 - selectedBooking.DepositAmount,
+            PaymentMethod = PaymentMethod.Cash,
+            CashierName = UserSession.FullName,
+            CreatedAt = DateTime.Now,
+            ServiceDetails = new List<BookingServiceDetailDto>
+            {
+                new() { ServiceItemName = "Nước điện giải Revive", Unit = "Chai", Quantity = 2, UnitPrice = 15000 },
+                new() { ServiceItemName = "Khăn lạnh thể thao", Unit = "Cái", Quantity = 1, UnitPrice = 5000 }
+            }
+        };
+
+        using var preview = new InvoicePreviewDialog(invoice);
+        preview.ShowDialog(this);
+    }
+
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        UserSession.OnSessionExpired -= HandleSessionExpired;
+        if (_courtRealtimeClient != null)
+        {
+            await _courtRealtimeClient.DisposeAsync();
+            _courtRealtimeClient = null;
+        }
+    }
+}
