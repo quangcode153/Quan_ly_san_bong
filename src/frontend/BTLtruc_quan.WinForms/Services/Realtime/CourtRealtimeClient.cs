@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.SignalR.Client;
 using BTLtruc_quan.Shared.DTOs;
+using BTLtruc_quan.Shared.Enums;
 using BTLtruc_quan.WinForms.Services.Network;
 
 namespace BTLtruc_quan.WinForms.Services.Realtime;
@@ -65,28 +66,20 @@ public class CourtRealtimeClient : IAsyncDisposable
                 OnCellUpdated?.Invoke(cell);
             });
 
-            // 3. Lắng nghe các sự kiện nghiệp vụ chuẩn theo tài liệu W2_AUTH_RBAC_SIGNALR_WORKER_SPEC:
-            _hubConnection.On<int, int, string?>("CourtSlotLocked", (courtId, timeSlotId, bookingCode) =>
+            // 3. Lắng nghe các sự kiện SlotStateChangedMessage từ CourtHub & Workers
+            _hubConnection.On<SlotStateChangedMessage>("CourtSlotLocked", msg =>
             {
-                OnCellUpdated?.Invoke(new CourtTimeSlotCellDto
-                {
-                    CourtId = courtId,
-                    TimeSlotId = timeSlotId,
-                    VisualStatus = "Held",
-                    BookingCode = bookingCode
-                });
+                OnCellUpdated?.Invoke(MapSlotStateMessageToCell(msg));
             });
 
-            _hubConnection.On<int, int>("CourtSlotReleased", (courtId, timeSlotId) =>
+            _hubConnection.On<SlotStateChangedMessage>("CourtSlotReleased", msg =>
             {
-                OnCellUpdated?.Invoke(new CourtTimeSlotCellDto
-                {
-                    CourtId = courtId,
-                    TimeSlotId = timeSlotId,
-                    VisualStatus = "Available",
-                    BookingCode = null,
-                    CustomerName = null
-                });
+                OnCellUpdated?.Invoke(MapSlotStateMessageToCell(msg));
+            });
+
+            _hubConnection.On<SlotStateChangedMessage>("CourtSlotUpdated", msg =>
+            {
+                OnCellUpdated?.Invoke(MapSlotStateMessageToCell(msg));
             });
 
             _hubConnection.On<int, int, string, string?>("BookingConfirmed", (courtId, timeSlotId, bookingCode, customerName) =>
@@ -118,10 +111,10 @@ public class CourtRealtimeClient : IAsyncDisposable
                 return Task.CompletedTask;
             };
 
-            _hubConnection.Reconnected += connectionId =>
+            _hubConnection.Reconnected += async connectionId =>
             {
+                await JoinCurrentBranchGroupAsync();
                 OnConnectionStateChanged?.Invoke(true, "Đã khôi phục kết nối thời gian thực thành công.");
-                return Task.CompletedTask;
             };
 
             _hubConnection.Closed += error =>
@@ -131,11 +124,40 @@ public class CourtRealtimeClient : IAsyncDisposable
             };
 
             await _hubConnection.StartAsync();
+            await JoinCurrentBranchGroupAsync();
             OnConnectionStateChanged?.Invoke(true, "Đã kết nối SignalR Hub thành công.");
         }
         catch (Exception ex)
         {
             OnConnectionStateChanged?.Invoke(false, $"Chưa thể kết nối SignalR Hub ({NetworkConfig.RealtimeHubUrl}): {ex.Message}");
+        }
+    }
+
+    public static CourtTimeSlotCellDto MapSlotStateMessageToCell(SlotStateChangedMessage message)
+    {
+        var cell = new CourtTimeSlotCellDto
+        {
+            CourtId = (int)message.CourtId,
+            TimeSlotId = (int)message.TimeSlotId,
+            BookingDate = message.SlotDate.ToDateTime(TimeOnly.MinValue),
+            BookingId = message.NewState == TimeSlotState.Available ? null : (int?)message.BookingId,
+            BookingCode = message.NewState == TimeSlotState.Available ? null : message.BookingCode,
+            State = message.NewState
+        };
+        return cell;
+    }
+
+    private async Task JoinCurrentBranchGroupAsync()
+    {
+        if (_hubConnection?.State == HubConnectionState.Connected && UserSession.BranchId > 0)
+        {
+            try
+            {
+                await _hubConnection.InvokeAsync("JoinBranchGroup", (long)UserSession.BranchId);
+            }
+            catch
+            {
+            }
         }
     }
 

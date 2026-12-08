@@ -34,7 +34,17 @@ public class BookingsController : ControllerBase
     public async Task<ActionResult<ApiResponse<BookingDto>>> GetById(long id, CancellationToken cancellationToken)
     {
         var result = await _bookingService.GetBookingByIdAsync(id, cancellationToken);
-        return result.Success ? Ok(result) : NotFound(result);
+        if (!result.Success)
+        {
+            return NotFound(result);
+        }
+
+        if (!IsAuthorizedCustomerOwner(result.Data))
+        {
+            return Forbid();
+        }
+
+        return Ok(result);
     }
 
     [HttpPost]
@@ -60,6 +70,12 @@ public class BookingsController : ControllerBase
         [FromBody] ConfirmDepositRequest? request,
         CancellationToken cancellationToken)
     {
+        var existing = await _bookingService.GetBookingByIdAsync(id, cancellationToken);
+        if (existing.Success && !IsAuthorizedCustomerOwner(existing.Data))
+        {
+            return Forbid();
+        }
+
         var result = await _bookingService.ConfirmDepositAsync(id, request?.PaidAmount, cancellationToken);
         return result.Success ? Ok(result) : StatusCode(result.StatusCode, result);
     }
@@ -92,6 +108,12 @@ public class BookingsController : ControllerBase
         [FromBody] CancelBookingRequest request,
         CancellationToken cancellationToken)
     {
+        var existing = await _bookingService.GetBookingByIdAsync(id, cancellationToken);
+        if (existing.Success && !IsAuthorizedCustomerOwner(existing.Data))
+        {
+            return Forbid();
+        }
+
         var role = User.FindFirstValue(ClaimTypes.Role);
         var cancelType = role switch
         {
@@ -102,6 +124,19 @@ public class BookingsController : ControllerBase
 
         var result = await _bookingService.CancelBookingAsync(id, request.Reason, cancelType, cancellationToken);
         return result.Success ? Ok(result) : StatusCode(result.StatusCode, result);
+    }
+
+    private bool IsAuthorizedCustomerOwner(BookingDto? booking)
+    {
+        if (booking == null) return true;
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (!string.Equals(role, "CUSTOMER", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return long.TryParse(rawId, out var userId) && booking.CustomerId == userId;
     }
 
     [HttpPost("{id:long}/change-court")]

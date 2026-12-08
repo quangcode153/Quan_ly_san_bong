@@ -3,6 +3,7 @@ using BTLtruc_quan.WebApi.Entities.Branches;
 using BTLtruc_quan.WebApi.Entities.Courts;
 using BTLtruc_quan.WebApi.Entities.System;
 using BTLtruc_quan.WebApi.Entities.Users;
+using BTLtruc_quan.WebApi.Services.Security;
 using Microsoft.EntityFrameworkCore;
 using CourtType = BTLtruc_quan.WebApi.Entities.Courts.CourtType;
 
@@ -59,9 +60,11 @@ public static class DbInitializer
         }
 
         // 3. Seed 4 Users mẫu khớp với LoginForm Quick-Account
+        const string legacyHash = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+        var passwordHasher = new PasswordHasher();
         if (!await context.Users.AnyAsync(u => u.Email == "admin@sportchain.vn"))
         {
-            string commonPasswordHash = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"; // Admin@123
+            string commonPasswordHash = passwordHasher.HashPassword("Admin@123");
 
             var users = new List<User>
             {
@@ -107,6 +110,21 @@ public static class DbInitializer
 
             await context.Users.AddRangeAsync(users);
             await context.SaveChangesAsync();
+        }
+        else
+        {
+            var legacyUsers = await context.Users
+                .Where(u => u.PasswordHash == legacyHash)
+                .ToListAsync();
+            if (legacyUsers.Count > 0)
+            {
+                var upgradedHash = passwordHasher.HashPassword("Admin@123");
+                foreach (var u in legacyUsers)
+                {
+                    u.PasswordHash = upgradedHash;
+                }
+                await context.SaveChangesAsync();
+            }
         }
 
         // 4. Seed Danh mục loại sân thể thao (CourtTypes)

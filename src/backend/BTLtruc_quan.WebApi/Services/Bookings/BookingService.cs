@@ -151,8 +151,8 @@ public class BookingService : IBookingService
 
         var minTime = timeSlots.Min(t => t.StartTime);
         var maxTime = timeSlots.Max(t => t.EndTime);
-        var startAt = playDate.ToDateTime(minTime);
-        var endAt = playDate.ToDateTime(maxTime);
+        var startAt = DateTime.SpecifyKind(playDate.ToDateTime(minTime), DateTimeKind.Local).ToUniversalTime();
+        var endAt = DateTime.SpecifyKind(playDate.ToDateTime(maxTime), DateTimeKind.Local).ToUniversalTime();
 
         var depositAmount = request.PayFullAtCounter
             ? slotAmount
