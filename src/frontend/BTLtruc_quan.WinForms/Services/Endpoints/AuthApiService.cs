@@ -16,7 +16,10 @@ public class AuthApiService : BaseApiClient
         var response = await PostAsync<LoginResponseDto>("auth/login", request, cancellationToken);
         if (response != null && !string.IsNullOrEmpty(response.Token))
         {
-            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName);
+            var branchId = (int)(response.User?.BranchId ?? 1);
+            var branchName = response.User?.BranchName ?? "SportChain - Chi nhánh Quận 7";
+            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName);
+            UserSession.RefreshToken = response.RefreshToken;
         }
         return response!;
     }

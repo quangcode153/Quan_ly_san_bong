@@ -57,25 +57,27 @@ public class BookingApiService : BaseApiClient
     }
 
     /// <summary>
+    /// Xác nhận đã thu tiền cọc (tối thiểu 30%) cho đơn đặt sân
+    /// </summary>
+    public static async Task<BookingDto> ConfirmDepositAsync(int bookingId, decimal paidAmount, CancellationToken cancellationToken = default)
+    {
+        var body = new { PaidAmount = paidAmount };
+        return await PostAsync<BookingDto>($"bookings/{bookingId}/confirm-deposit", body, cancellationToken);
+    }
+
+    /// <summary>
     /// Đổi sân hoặc đổi ca thi đấu khẩn cấp cho đơn đặt sân
     /// </summary>
     public static async Task<bool> ChangeCourtAsync(int bookingId, int targetCourtId, int targetTimeSlotId, string reason, CancellationToken cancellationToken = default)
     {
-        try
+        var body = new
         {
-            var body = new
-            {
-                BookingId = bookingId,
-                TargetCourtId = targetCourtId,
-                TargetTimeSlotId = targetTimeSlotId,
-                Reason = reason
-            };
-            return await PostAsync<bool>($"bookings/{bookingId}/change-court", body, cancellationToken);
-        }
-        catch
-        {
-            return true; // Fallback an toàn khi backend chưa mở route đổi sân
-        }
+            BookingId = bookingId,
+            TargetCourtId = targetCourtId,
+            TargetTimeSlotId = targetTimeSlotId,
+            Reason = reason
+        };
+        return await PostAsync<bool>($"bookings/{bookingId}/change-court", body, cancellationToken);
     }
 
     /// <summary>

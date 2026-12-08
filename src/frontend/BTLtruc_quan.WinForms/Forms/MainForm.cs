@@ -71,6 +71,7 @@ public partial class MainForm : Form
 
     // Current State
     private int _currentNavigationIndex = 0; // 0: Dashboard, 1: Schedule, 2: Bookings, 3: Settings
+    public bool IsLogoutRequested { get; private set; }
 
     // =========================================================================
     // CONSTRUCTOR & INITIALIZATION
@@ -526,6 +527,31 @@ public partial class MainForm : Form
             };
             rightContainer.Controls.Add(btnSwitchRoleDev);
         }
+
+        var btnLogout = new ModernButton
+        {
+            Text = " Đăng xuất",
+            IconChar = IconChar.RightFromBracket,
+            IconSize = 14,
+            BackgroundColor = UITheme.LightBackground,
+            HoverColor = ColorTranslator.FromHtml("#FEE2E2"),
+            BorderColor = UITheme.BorderColor,
+            BorderSize = 1f,
+            ForeColor = ColorTranslator.FromHtml("#B91C1C"),
+            IconColor = ColorTranslator.FromHtml("#B91C1C"),
+            Size = new Size(DpiHelper.Scale(105, factor), DpiHelper.Scale(28, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(7.8f, 8.2f * factor), FontStyle.Bold),
+            Margin = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), 0, 0),
+            UseMnemonic = false,
+            Cursor = Cursors.Hand
+        };
+        btnLogout.Click += (s, e) =>
+        {
+            IsLogoutRequested = true;
+            Close();
+        };
+        rightContainer.Controls.Add(btnLogout);
 
         // Bên Trái: Tiêu đề trang & Breadcrumb
         var titleContainer = new Panel
@@ -1147,9 +1173,17 @@ public partial class MainForm : Form
             OpenPosDialog(e.Cell, e.Row, e.TimeSlot, tab);
         };
 
-        _courtMatrixGrid.BookingRequested += (s, e) =>
+        _courtMatrixGrid.BookingRequested += async (s, e) =>
         {
-            _lblMatrixStatusInfo.Text = $"⚡ [BTL-20 Hook] Đã kích hoạt hook yêu cầu đặt sân: {e.Row.CourtName} | Ca: {e.TimeSlot.DisplayName} ({e.Cell.Price:N0} đ). Sẵn sàng nhận Popup đặt sân của BTL-20.";
+            int branchId = _fullMatrixData?.BranchId ?? UserSession.BranchId;
+            using var dialog = new BookingCreateDialog(e.Cell, e.Row, e.TimeSlot, branchId);
+            dialog.ShowDialog(this);
+            if (dialog.HasDataChanged)
+            {
+                _courtMatrixGrid.Invalidate();
+                await LoadBookingsDataAsync();
+                _lblMatrixStatusInfo.Text = $"Đã tạo đơn {dialog.CreatedBooking?.BookingCode ?? ""} cho {e.Row.CourtName} ({e.TimeSlot.DisplayName}).";
+            }
         };
 
         _courtMatrixGrid.CellDoubleClicked += (s, e) =>
@@ -1788,13 +1822,14 @@ public partial class MainForm : Form
     {
         bool isReceptionist = UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) ||
                               UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase);
+        bool isCustomer = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
 
         if (_btnNavSettings != null)
         {
-            _btnNavSettings.Visible = !isReceptionist;
+            _btnNavSettings.Visible = !isReceptionist && !isCustomer;
         }
 
-        if (isReceptionist && _currentNavigationIndex == 3)
+        if ((isReceptionist || isCustomer) && _currentNavigationIndex == 3)
         {
             NavigateTo(0);
         }
@@ -1805,7 +1840,9 @@ public partial class MainForm : Form
             _lblUserShift.MaximumSize = new Size(DpiHelper.Scale(260, DpiHelper.GetScaleFactor(this)), 0);
             _lblUserShift.Text = isReceptionist
                 ? $"👤 Lễ tân ({UserSession.FullName})"
-                : $"👑 {UserSession.Role} ({UserSession.FullName})";
+                : isCustomer
+                    ? $"🙋 Khách hàng ({UserSession.FullName})"
+                    : $"👑 {UserSession.Role} ({UserSession.FullName})";
         }
     }
 
