@@ -269,14 +269,24 @@ public static class DbInitializer
             var mainCustomer = await context.Users.FirstOrDefaultAsync(u => u.Email == "khachhang@gmail.com")
                 ?? await context.Users.FirstAsync();
 
-            var extraCustomers = new List<User>
+            var extraSpecs = new (string Name, string Phone)[]
             {
-                new() { RoleId = 4, FullName = "FC Bách Khoa", Phone = "0908111222", IsWalkIn = true, Status = UserStatus.Active },
-                new() { RoleId = 4, FullName = "CLB Cầu Lông Sao Mai", Phone = "0908333444", IsWalkIn = true, Status = UserStatus.Active },
-                new() { RoleId = 4, FullName = "Nguyễn Hoàng Nam", Phone = "0908555666", IsWalkIn = true, Status = UserStatus.Active },
-                new() { RoleId = 4, FullName = "Trần Thu Trang", Phone = "0908777888", IsWalkIn = true, Status = UserStatus.Active }
+                ("FC Bách Khoa", "0908111222"),
+                ("CLB Cầu Lông Sao Mai", "0908333444"),
+                ("Nguyễn Hoàng Nam", "0908555666"),
+                ("Trần Thu Trang", "0908777888")
             };
-            await context.Users.AddRangeAsync(extraCustomers);
+            var extraCustomers = new List<User>();
+            foreach (var (name, phone) in extraSpecs)
+            {
+                var existing = await context.Users.FirstOrDefaultAsync(u => u.Phone == phone);
+                if (existing == null)
+                {
+                    existing = new User { RoleId = 4, FullName = name, Phone = phone, IsWalkIn = true, Status = UserStatus.Active };
+                    await context.Users.AddAsync(existing);
+                }
+                extraCustomers.Add(existing);
+            }
             await context.SaveChangesAsync();
 
             var allCourts = await context.Courts.Where(c => c.BranchId == branch.Id && c.Status == CourtStatus.Active).OrderBy(c => c.Id).ToListAsync();
