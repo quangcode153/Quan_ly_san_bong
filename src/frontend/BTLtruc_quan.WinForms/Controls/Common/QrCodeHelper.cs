@@ -4,10 +4,17 @@ using QRCoder;
 namespace BTLtruc_quan.WinForms.Controls.Common;
 
 /// <summary>
-/// Tiện ích sinh mã QR (VietQR thanh toán cọc và Vé điện tử check-in) bằng QRCoder
+/// Tiện ích sinh mã QR (MoMo thanh toán cọc và Vé điện tử check-in) bằng QRCoder
 /// </summary>
 public static class QrCodeHelper
 {
+    public static string BuildMoMoQrPayload(string phone, decimal amount, string bookingCode)
+    {
+        var cleanPhone = (phone ?? string.Empty).Trim();
+        var cleanAmount = Math.Max(0, Math.Round(amount, 0));
+        return $"2|99|{cleanPhone}|||0|0|{cleanAmount:0}|{bookingCode}|transfer_myqr";
+    }
+
     public static string BuildVietQrPayload(string bankBin, string accountNumber, decimal amount, string bookingCode)
     {
         var cleanAmount = Math.Max(0, Math.Round(amount, 0));

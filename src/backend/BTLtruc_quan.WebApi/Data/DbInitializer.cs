@@ -1,6 +1,8 @@
 using BTLtruc_quan.Shared.Enums;
+using BTLtruc_quan.WebApi.Entities.Bookings;
 using BTLtruc_quan.WebApi.Entities.Branches;
 using BTLtruc_quan.WebApi.Entities.Courts;
+using BTLtruc_quan.WebApi.Entities.Services;
 using BTLtruc_quan.WebApi.Entities.System;
 using BTLtruc_quan.WebApi.Entities.Users;
 using BTLtruc_quan.WebApi.Services.Security;
@@ -214,5 +216,115 @@ public static class DbInitializer
         }
 
         await context.SaveChangesAsync();
+
+        // 9. Seed Dịch vụ & Đồ uống (Services)
+        if (!await context.Services.AnyAsync(s => s.BranchId == branch.Id))
+        {
+            await context.Services.AddRangeAsync(
+                new Service { BranchId = branch.Id, Name = "Nước suối Aquafina", Unit = "Chai", Price = 10000m, StockQty = 120, IsActive = true },
+                new Service { BranchId = branch.Id, Name = "Nước tăng lực RedBull", Unit = "Lon", Price = 20000m, StockQty = 80, IsActive = true },
+                new Service { BranchId = branch.Id, Name = "Trà chanh giải nhiệt", Unit = "Ly", Price = 15000m, StockQty = 60, IsActive = true },
+                new Service { BranchId = branch.Id, Name = "Thuê áo tập / bóng", Unit = "Bộ", Price = 30000m, StockQty = 25, IsActive = true }
+            );
+            await context.SaveChangesAsync();
+        }
+
+        // 10. Seed Đơn đặt sân thực tế trong SQL Server cho ngày hôm nay
+        if (!await context.Bookings.AnyAsync(b => b.BranchId == branch.Id))
+        {
+            var customer = await context.Users.FirstOrDefaultAsync(u => u.Email == "khachhang@gmail.com")
+                ?? await context.Users.FirstAsync();
+            var court1 = await context.Courts.FirstAsync(c => c.BranchId == branch.Id);
+            var slots = await context.TimeSlots
+                .Where(t => t.BranchId == branch.Id)
+                .OrderBy(t => t.SlotIndex)
+                .ToListAsync();
+
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var slot12 = slots.FirstOrDefault(s => s.SlotIndex == 12) ?? slots.First();
+            var slot13 = slots.FirstOrDefault(s => s.SlotIndex == 13) ?? slots.Last();
+
+            var confirmedBooking = new Booking
+            {
+                Code = $"BK-{today:yyyyMMdd}-001",
+                CustomerId = customer.Id,
+                BranchId = branch.Id,
+                Source = BookingSource.Online,
+                Status = BookingStatus.Confirmed,
+                PaymentStatus = BookingPaymentStatus.Deposited,
+                PlayDate = today,
+                StartAt = DateTime.SpecifyKind(today.ToDateTime(slot12.StartTime), DateTimeKind.Local).ToUniversalTime(),
+                EndAt = DateTime.SpecifyKind(today.ToDateTime(slot12.EndTime), DateTimeKind.Local).ToUniversalTime(),
+                SlotAmount = 450000m,
+                TotalAmount = 450000m,
+                DepositPercentSnapshot = 30,
+                DepositAmount = 135000m,
+                PaidAmount = 135000m,
+                HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
+                QrSecret = Guid.NewGuid().ToString("N"),
+                CreatedByUserId = customer.Id,
+                Note = "Đơn mẫu khởi tạo SQL Server"
+            };
+            confirmedBooking.Slots.Add(new BookingSlot
+            {
+                CourtId = court1.Id,
+                SlotId = slot12.Id,
+                SlotDate = today,
+                PriceSnapshot = 450000m,
+                Status = BookingSlotStatus.Active
+            });
+
+            var checkedInBooking = new Booking
+            {
+                Code = $"BK-{today:yyyyMMdd}-002",
+                CustomerId = customer.Id,
+                BranchId = branch.Id,
+                Source = BookingSource.Counter,
+                Status = BookingStatus.CheckedIn,
+                PaymentStatus = BookingPaymentStatus.Deposited,
+                PlayDate = today,
+                StartAt = DateTime.SpecifyKind(today.ToDateTime(slot13.StartTime), DateTimeKind.Local).ToUniversalTime(),
+                EndAt = DateTime.SpecifyKind(today.ToDateTime(slot13.EndTime), DateTimeKind.Local).ToUniversalTime(),
+                SlotAmount = 450000m,
+                TotalAmount = 450000m,
+                DepositPercentSnapshot = 30,
+                DepositAmount = 135000m,
+                PaidAmount = 135000m,
+                CheckedInAt = DateTime.UtcNow,
+                CheckedInByName = "Lễ tân Huỳnh Tấn Phát",
+                HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
+                QrSecret = Guid.NewGuid().ToString("N"),
+                CreatedByUserId = customer.Id
+            };
+            checkedInBooking.Slots.Add(new BookingSlot
+            {
+                CourtId = court1.Id,
+                SlotId = slot13.Id,
+                SlotDate = today,
+                PriceSnapshot = 450000m,
+                Status = BookingSlotStatus.Active
+            });
+
+            await context.Bookings.AddRangeAsync(confirmedBooking, checkedInBooking);
+            await context.SaveChangesAsync();
+        }
+
+        // 11. Seed Nhật ký Audit Log ban đầu
+        if (!await context.AuditLogs.AnyAsync(a => a.BranchId == branch.Id))
+        {
+            var admin = await context.Users.FirstOrDefaultAsync(u => u.Email == "admin@sportchain.vn");
+            await context.AuditLogs.AddAsync(new AuditLog
+            {
+                ActorUserId = admin?.Id,
+                ActorRole = "ADMIN",
+                PerformedByName = admin?.FullName ?? "Quản trị viên Hệ thống",
+                BranchId = branch.Id,
+                Action = "SEED_INIT",
+                EntityType = "Branch",
+                EntityId = branch.Id,
+                NewValue = "Khởi tạo dữ liệu chi nhánh & bảng giá trong SQL Server"
+            });
+            await context.SaveChangesAsync();
+        }
     }
 }

@@ -82,22 +82,12 @@ public class BookingApiService : BaseApiClient
     }
 
     /// <summary>
-    /// Lấy danh sách đơn đặt sân theo ngày và chi nhánh (kèm cơ chế Offline Mock Data dự phòng)
+    /// Lấy danh sách đơn đặt sân thực tế theo ngày và chi nhánh từ WebApi/SQL Server
     /// </summary>
     public static async Task<List<BookingDto>> GetBookingsAsync(int branchId, DateTime date, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var apiResult = await GetAsync<List<BookingDto>>($"bookings?branchId={branchId}&date={date:yyyy-MM-dd}", cancellationToken);
-            if (apiResult != null && apiResult.Count > 0)
-                return apiResult;
-        }
-        catch
-        {
-            // Backend offline - fallback dữ liệu mẫu
-        }
-
-        return GenerateMockBookings(branchId, date);
+        var apiResult = await GetAsync<List<BookingDto>>($"bookings?branchId={branchId}&date={date:yyyy-MM-dd}", cancellationToken);
+        return apiResult ?? new List<BookingDto>();
     }
 
     /// <summary>

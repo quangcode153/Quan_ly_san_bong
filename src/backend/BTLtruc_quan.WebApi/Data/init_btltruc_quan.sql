@@ -1,4 +1,4 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- Script khởi tạo CSDL SQL Server cho BTLtruc_quan (SportChain Manager)
 -- Sinh từ EF Core Migration (Idempotent) - Chạy trực tiếp trên SSMS (F5)
 -- Ghi chú: Dữ liệu mẫu (Roles, Users, Branches, Courts, TimeSlots, PriceRules)

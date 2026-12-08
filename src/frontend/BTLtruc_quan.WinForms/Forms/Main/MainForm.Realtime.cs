@@ -145,26 +145,34 @@ public partial class MainForm : Form
                 _fullMatrixData = apiData;
                 if (_lblMatrixStatusInfo != null)
                 {
-                    _lblMatrixStatusInfo.Text = $"🟢 Đã đồng bộ lịch sân trực tiếp từ máy chủ WebApi ({apiData.Rows.Count} sân). Nhấp đúp chuột để xem chi tiết ca.";
+                    _lblMatrixStatusInfo.Text = $"🟢 Đã đồng bộ lịch sân trực tiếp từ SQL Server/WebApi ({apiData.Rows.Count} sân).";
                 }
             }
             else
             {
-                // Máy chủ chưa có dữ liệu ngày này -> Dùng Mock Data
-                _fullMatrixData = GenerateMockData(selectedDate);
+                _fullMatrixData = new CourtGridResponseDto
+                {
+                    BranchId = branchId,
+                    BranchName = UserSession.BranchName,
+                    SelectedDate = selectedDate
+                };
                 if (_lblMatrixStatusInfo != null)
                 {
-                    _lblMatrixStatusInfo.Text = "ℹ️ Máy chủ chưa có dữ liệu lịch sân cho ngày này. Đang nạp dữ liệu mô phỏng.";
+                    _lblMatrixStatusInfo.Text = "ℹ️ Chưa có dữ liệu sân trong CSDL cho ngày này.";
                 }
             }
         }
         catch (Exception ex)
         {
-            // 2. Cơ chế Fallback an toàn khi Backend offline / mất mạng
-            _fullMatrixData = GenerateMockData(selectedDate);
+            _fullMatrixData = new CourtGridResponseDto
+            {
+                BranchId = branchId,
+                BranchName = UserSession.BranchName,
+                SelectedDate = selectedDate
+            };
             if (_lblMatrixStatusInfo != null)
             {
-                _lblMatrixStatusInfo.Text = $"⚠️ Không thể kết nối WebApi ({ex.Message}). Chuyển sang chế độ Offline Mock Data.";
+                _lblMatrixStatusInfo.Text = $"⚠️ Chưa kết nối được WebApi/SQL Server ({ex.Message}).";
             }
         }
         finally

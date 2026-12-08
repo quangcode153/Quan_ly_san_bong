@@ -1,4 +1,5 @@
 using System.Text;
+using BTLtruc_quan.Shared.Configuration;
 using BTLtruc_quan.WebApi.Data;
 using BTLtruc_quan.WebApi.Hubs;
 using BTLtruc_quan.WebApi.Services;
@@ -11,11 +12,14 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
+EnvConfigLoader.Load();
+
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Cấu hình CSDL SQL Server với EF Core & Snake Case
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Server=localhost;Database=BTLtruc_quanDb;Trusted_Connection=True;TrustServerCertificate=True;";
+// 1. Cấu hình CSDL SQL Server với EF Core & Snake Case (ưu tiên .env -> appsettings.json)
+var connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
+    ?? builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Thiếu chuỗi kết nối DB_CONNECTION_STRING trong .env hoặc ConnectionStrings:DefaultConnection.");
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
@@ -40,11 +44,18 @@ builder.Services.AddHostedService<BookingNoShowWorker>();
 
 builder.Services.AddSignalR();
 
-// Cấu hình JWT Authentication & RBAC
-var jwtSecret = builder.Configuration["JwtSettings:SecretKey"]
-    ?? "BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#";
-var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "SportChainAuthServer";
-var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "SportChainApp";
+// Cấu hình JWT Authentication & RBAC (đọc từ .env hoặc JwtSettings)
+var jwtSecret = builder.Configuration["JwtSettings:SecretKey"];
+if (string.IsNullOrWhiteSpace(jwtSecret))
+{
+    jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+}
+if (string.IsNullOrWhiteSpace(jwtSecret))
+{
+    throw new InvalidOperationException("Thiếu cấu hình JWT_SECRET_KEY trong .env hoặc JwtSettings:SecretKey.");
+}
+var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? Environment.GetEnvironmentVariable("JWT_ISSUER") ?? "SportChainAuthServer";
+var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? Environment.GetEnvironmentVariable("JWT_AUDIENCE") ?? "SportChainApp";
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

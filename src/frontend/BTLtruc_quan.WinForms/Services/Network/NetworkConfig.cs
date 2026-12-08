@@ -1,26 +1,23 @@
+using BTLtruc_quan.Shared.Configuration;
 using BTLtruc_quan.Shared.Constants;
 
 namespace BTLtruc_quan.WinForms.Services.Network;
 
 /// <summary>
 /// Cấu hình kết nối mạng tập trung cho WinForms Client
-/// Trích xuất trực tiếp từ hằng số AppConstants trong Shared
+/// Đọc từ file .env (API_BASE_URL, SIGNALR_HUB_URL), fallback về AppConstants
 /// </summary>
 public static class NetworkConfig
 {
-    /// <summary>
-    /// Địa chỉ gốc của Web API (Mặc định: http://localhost:5000/api)
-    /// </summary>
-    public static string BaseApiUrl { get; set; } = AppConstants.ApiBaseUrl.TrimEnd('/') + "/api";
+    static NetworkConfig()
+    {
+        EnvConfigLoader.Load();
+        var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", AppConstants.ApiBaseUrl).TrimEnd('/');
+        BaseApiUrl = envBaseUrl + "/api";
+        RealtimeHubUrl = EnvConfigLoader.Get("SIGNALR_HUB_URL", envBaseUrl + "/hubs/court");
+    }
 
-    /// <summary>
-    /// Địa chỉ SignalR Hub thời gian thực (Mặc định: http://localhost:5000/hubs/app)
-    /// </summary>
-    public static string RealtimeHubUrl { get; set; } = AppConstants.RealtimeHubUrl;
-
-    /// <summary>
-    /// Thời gian chờ yêu cầu HTTP tối đa (mặc định 15 giây)
-    /// </summary>
+    public static string BaseApiUrl { get; set; }
+    public static string RealtimeHubUrl { get; set; }
     public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);
 }
-

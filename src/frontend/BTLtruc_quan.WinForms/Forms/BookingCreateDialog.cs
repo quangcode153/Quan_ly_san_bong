@@ -1,4 +1,5 @@
 using System.Drawing;
+using BTLtruc_quan.Shared.Configuration;
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.Shared.Enums;
 using BTLtruc_quan.WinForms.Controls.Buttons;
@@ -292,16 +293,20 @@ public class BookingCreateDialog : Form
 
     private void ShowVietQrPanel(BookingDto booking)
     {
-        var payload = QrCodeHelper.BuildVietQrPayload("970422", "0333888999", booking.DepositAmount, booking.BookingCode);
+        EnvConfigLoader.Load();
+        var momoPhone = EnvConfigLoader.Get("MOMO_PHONE", "0869161050");
+        var momoName = EnvConfigLoader.Get("MOMO_ACCOUNT_NAME", "ADMIN SPORTCHAIN");
+
+        var payload = QrCodeHelper.BuildMoMoQrPayload(momoPhone, booking.DepositAmount, booking.BookingCode);
         _vietQrBitmap?.Dispose();
         _vietQrBitmap = QrCodeHelper.GenerateQrBitmap(payload, pixelsPerModule: 7);
         _picVietQr.Image = _vietQrBitmap;
 
         _lblQrDetails.Text =
-            $"Ngân hàng: MBBank (970422)\n" +
-            $"STK: 0333888999 • SPORTCHAIN\n" +
+            $"Ví nhận cọc: MoMo (Admin)\n" +
+            $"SĐT MoMo: {momoPhone} • {momoName}\n" +
             $"Số tiền cọc (30%): {booking.DepositAmount:N0} VNĐ\n" +
-            $"Nội dung CK: {booking.BookingCode}";
+            $"Lời nhắn CK: {booking.BookingCode}";
 
         _pnlVietQr.Visible = true;
         StartCountdownTimer();

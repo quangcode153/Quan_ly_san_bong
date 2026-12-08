@@ -151,24 +151,12 @@ public class BranchManagementView : UserControl
 
             _lblStatus.Text = $"Đã đồng bộ từ máy chủ lúc {DateTime.Now:HH:mm:ss}";
         }
-        catch
+        catch (Exception ex)
         {
-            PopulateCourts(new List<CourtDto>
-            {
-                new() { Id = 1, Name = "Sân 7 người - Số 1", CourtType = CourtType.Football, Status = CourtStatus.Active, DefaultPricePerHour = 350000m },
-                new() { Id = 2, Name = "Sân 7 người - Số 2", CourtType = CourtType.Football, Status = CourtStatus.Active, DefaultPricePerHour = 350000m }
-            });
-            PopulatePrices(new List<CourtPriceDto>
-            {
-                new() { Id = 1, TimeSlotName = "06:00 - 16:00", CourtType = CourtType.Football, PricePerHour = 250000m, IsPeakHour = false },
-                new() { Id = 2, TimeSlotName = "17:00 - 22:00", CourtType = CourtType.Football, PricePerHour = 400000m, IsPeakHour = true }
-            });
-            PopulateServices(new List<ServiceItemDto>
-            {
-                new() { Id = 1, Name = "Nước suối Aquafina", Unit = "Chai", Price = 10000m, StockQuantity = 100 },
-                new() { Id = 2, Name = "Nước tăng lực RedBull", Unit = "Lon", Price = 20000m, StockQuantity = 50 }
-            });
-            _lblStatus.Text = "Chế độ Offline (dữ liệu mẫu)";
+            _dgvCourts.Rows.Clear();
+            _dgvPrices.Rows.Clear();
+            _dgvServices.Rows.Clear();
+            _lblStatus.Text = $"Chưa kết nối WebApi/SQL: {ex.Message}";
         }
     }
 

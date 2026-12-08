@@ -16,11 +16,23 @@ public class TokenService : ITokenService
 
     public TokenService(IConfiguration configuration)
     {
-        _secretKey = configuration["JwtSettings:SecretKey"]
-            ?? "BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#";
-        _issuer = configuration["JwtSettings:Issuer"] ?? "SportChainAuthServer";
-        _audience = configuration["JwtSettings:Audience"] ?? "SportChainApp";
-        _accessTokenMinutes = int.TryParse(configuration["JwtSettings:AccessTokenMinutes"], out var mins) && mins > 0
+        var configuredSecret = configuration["JwtSettings:SecretKey"];
+        var envSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+        _secretKey = !string.IsNullOrWhiteSpace(configuredSecret)
+            ? configuredSecret
+            : (!string.IsNullOrWhiteSpace(envSecret)
+                ? envSecret
+                : throw new InvalidOperationException("Thiếu cấu hình JWT_SECRET_KEY trong .env hoặc JwtSettings:SecretKey."));
+
+        _issuer = configuration["JwtSettings:Issuer"]
+            ?? Environment.GetEnvironmentVariable("JWT_ISSUER")
+            ?? "SportChainAuthServer";
+        _audience = configuration["JwtSettings:Audience"]
+            ?? Environment.GetEnvironmentVariable("JWT_AUDIENCE")
+            ?? "SportChainApp";
+        _accessTokenMinutes = int.TryParse(
+            configuration["JwtSettings:AccessTokenMinutes"] ?? Environment.GetEnvironmentVariable("JWT_ACCESS_TOKEN_MINUTES"),
+            out var mins) && mins > 0
             ? mins
             : 60;
     }

@@ -123,21 +123,10 @@ public class AuditLogView : UserControl
             PopulateLogs(logs);
             _lblStatus.Text = $"Hiển thị {logs.Count} bản ghi";
         }
-        catch
+        catch (Exception ex)
         {
-            PopulateLogs(new List<AuditLogDto>
-            {
-                new()
-                {
-                    CreatedAt = DateTime.Now.AddMinutes(-15),
-                    PerformerName = UserSession.FullName,
-                    Action = "CHECKIN",
-                    EntityName = "Booking",
-                    EntityId = "101",
-                    NewValue = "Check-in thành công tại quầy"
-                }
-            });
-            _lblStatus.Text = "Chế độ Offline (nhật ký mẫu)";
+            _dgvLogs.Rows.Clear();
+            _lblStatus.Text = $"Chưa kết nối WebApi/SQL: {ex.Message}";
         }
     }
 
