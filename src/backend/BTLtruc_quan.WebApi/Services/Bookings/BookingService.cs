@@ -220,6 +220,40 @@ public class BookingService : IBookingService
             return ApiResponse<BookingDto>.Fail("Chỉ có thể xác nhận cọc cho đơn đang giữ chỗ.", 400);
         }
 
+        if (booking.HoldExpiresAt != default && booking.HoldExpiresAt < DateTime.UtcNow)
+        {
+            booking.Status = BookingStatus.Expired;
+            booking.CancelType = CancelType.Expired;
+            booking.CancelReason = "Quá hạn giữ chỗ 15 phút";
+            booking.CancelledAt = DateTime.UtcNow;
+
+            var expiredSlots = booking.Slots.Where(s => s.Status == BookingSlotStatus.Active).ToList();
+            foreach (var slot in expiredSlots)
+            {
+                slot.Status = BookingSlotStatus.Released;
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            foreach (var slot in expiredSlots)
+            {
+                await _hubContext.Clients
+                    .Group($"branch_{booking.BranchId}")
+                    .CourtSlotReleased(new SlotStateChangedMessage
+                    {
+                        BranchId = booking.BranchId,
+                        CourtId = slot.CourtId,
+                        TimeSlotId = slot.SlotId,
+                        SlotDate = slot.SlotDate,
+                        NewState = TimeSlotState.Available,
+                        BookingId = booking.Id,
+                        BookingCode = booking.Code
+                    });
+            }
+
+            return ApiResponse<BookingDto>.Fail("Đơn giữ chỗ đã quá hạn 15 phút.", 400);
+        }
+
         var amount = paidAmount ?? booking.DepositAmount;
         if (amount < booking.DepositAmount)
         {
@@ -338,7 +372,7 @@ public class BookingService : IBookingService
             {
                 refundAmount = booking.PaidAmount;
             }
-            else if (hoursBeforeStart >= 6)
+            else if (hoursBeforeStart >= 12)
             {
                 refundAmount = Math.Round(booking.PaidAmount * 0.5m, 0);
             }

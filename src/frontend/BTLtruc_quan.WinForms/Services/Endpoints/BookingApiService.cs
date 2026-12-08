@@ -53,7 +53,8 @@ public class BookingApiService : BaseApiClient
             BookingId = bookingId,
             Reason = reason
         };
-        return await PostAsync<bool>($"bookings/{bookingId}/cancel", request, cancellationToken);
+        var result = await PostAsync<BookingDto>($"bookings/{bookingId}/cancel", request, cancellationToken);
+        return result != null;
     }
 
     /// <summary>
