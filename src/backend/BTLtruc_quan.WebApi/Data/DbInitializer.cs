@@ -326,6 +326,10 @@ public static class DbInitializer
                     CourtId = court.Id,
                     SlotId = slot.Id,
                     SlotDate = date,
+                    StartAt = b.StartAt,
+                    EndAt = b.EndAt,
+                    SlotTypeSnapshot = slot.SlotType,
+                    DayTypeSnapshot = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? DayType.Weekend : DayType.Weekday,
                     PriceSnapshot = price,
                     Status = status == BookingStatus.Cancelled ? BookingSlotStatus.Released : BookingSlotStatus.Active
                 });

@@ -144,6 +144,10 @@ public class BookingService : IBookingService
                 CourtId = court.Id,
                 SlotId = ts.Id,
                 SlotDate = playDate,
+                StartAt = DateTime.SpecifyKind(playDate.ToDateTime(ts.StartTime), DateTimeKind.Local).ToUniversalTime(),
+                EndAt = DateTime.SpecifyKind(playDate.ToDateTime(ts.EndTime), DateTimeKind.Local).ToUniversalTime(),
+                SlotTypeSnapshot = ts.SlotType,
+                DayTypeSnapshot = dayType,
                 PriceSnapshot = price,
                 Status = BookingSlotStatus.Active
             });
@@ -461,6 +465,10 @@ public class BookingService : IBookingService
             CourtId = targetCourtId,
             SlotId = targetTimeSlotId,
             SlotDate = booking.PlayDate,
+            StartAt = currentSlot.StartAt != default ? currentSlot.StartAt : booking.StartAt,
+            EndAt = currentSlot.EndAt != default ? currentSlot.EndAt : booking.EndAt,
+            SlotTypeSnapshot = currentSlot.SlotTypeSnapshot,
+            DayTypeSnapshot = currentSlot.DayTypeSnapshot,
             PriceSnapshot = currentSlot.PriceSnapshot,
             Status = BookingSlotStatus.Active
         };
