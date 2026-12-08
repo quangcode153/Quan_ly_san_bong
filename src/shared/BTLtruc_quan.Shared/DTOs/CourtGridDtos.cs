@@ -41,6 +41,26 @@ public class CourtTimeSlotCellDto
     /// Maintenance = Bảo trì (Xám)
     /// </summary>
     public string VisualStatus { get; set; } = "Available";
+
+    public TimeSlotState State
+    {
+        get => VisualStatus switch
+        {
+            "PendingPayment" => TimeSlotState.Holding,
+            "Confirmed" => TimeSlotState.Booked,
+            "InUse" => TimeSlotState.InUse,
+            "Maintenance" => TimeSlotState.Maintenance,
+            _ => TimeSlotState.Available
+        };
+        set => VisualStatus = value switch
+        {
+            TimeSlotState.Holding => "PendingPayment",
+            TimeSlotState.Booked => "Confirmed",
+            TimeSlotState.InUse => "InUse",
+            TimeSlotState.Maintenance => "Maintenance",
+            _ => "Available"
+        };
+    }
     
     public int? BookingId { get; set; }
     public string? BookingCode { get; set; }
