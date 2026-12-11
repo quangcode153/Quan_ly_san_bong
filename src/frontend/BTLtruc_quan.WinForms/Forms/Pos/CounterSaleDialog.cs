@@ -1,3 +1,4 @@
+
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.Shared.Enums;
 using BTLtruc_quan.WinForms.Controls.Buttons;
@@ -90,10 +91,14 @@ public class CounterSaleDialog : Form
         InitializeComponent();
         if (isCustomer)
         {
-            Text = "SPORTCHAIN - ĐẶT MUA ĐỒ UỐNG & DỤNG CỤ THỂ THAO";
-            _btnModeDirect.Text = "⚡ Đặt mua trực tiếp (Nhận tại quầy)";
-            _btnModeBill.Text = "🧾 Gộp vào đơn đặt sân của tôi";
+            Text = "SPORTCHAIN VN - ĐẶT MUA ĐỒ UỐNG & DỤNG CỤ";
+            _btnModeDirect.Text = "Đặt mua trực tiếp (Nhận tại quầy)";
+            _btnModeBill.Text = "Gộp vào đơn đặt sân của tôi";
             _txtCustomerName.Text = UserSession.FullName;
+            _txtCustomerName.ReadOnly = true;
+            _txtDiscount.Visible = false;
+            _txtCashGiven.Visible = false;
+            _lblCashReturn.Visible = false;
         }
         LoadFallbackProducts();
         PopulateBookingDropdown(preselectCell);
@@ -405,7 +410,9 @@ public class CounterSaleDialog : Form
 
         _btnSubmit = new ModernButton
         {
-            Text = "💳 Thanh Toán Trực Tiếp & In Bill",
+            Text = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase)
+                ? "Xác Nhận Đặt Mua Đồ"
+                : "💳 Thanh Toán Trực Tiếp & In Bill",
             IconChar = IconChar.Print,
             IconSize = 15,
             Dock = DockStyle.Right,
@@ -470,12 +477,15 @@ public class CounterSaleDialog : Form
         _cboPaymentMethod.SelectedIndex = 0;
         _cboPaymentMethod.SelectedIndexChanged += (s, e) => UpdateCalculation();
 
-        pnl.Controls.Add(new Label { Text = "Giảm giá (VNĐ):", Location = new Point(col2, 62), AutoSize = true, Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold) });
-        _txtDiscount = new TextBox { Location = new Point(col2, 82), Width = DpiHelper.Scale(210, factor), Text = "0" };
+        bool isCust = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
+        var lblDiscount = new Label { Text = "Giảm giá (VNĐ):", Location = new Point(col2, 62), AutoSize = true, Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold), Visible = !isCust };
+        pnl.Controls.Add(lblDiscount);
+        _txtDiscount = new TextBox { Location = new Point(col2, 82), Width = DpiHelper.Scale(210, factor), Text = "0", Visible = !isCust };
         _txtDiscount.TextChanged += (s, e) => UpdateCalculation();
 
-        pnl.Controls.Add(new Label { Text = "Tiền khách đưa (VNĐ):", Location = new Point(10, 116), AutoSize = true, Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold) });
-        _txtCashGiven = new TextBox { Location = new Point(10, 136), Width = DpiHelper.Scale(220, factor), Text = "0", Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold) };
+        var lblCashGiven = new Label { Text = "Tiền khách đưa (VNĐ):", Location = new Point(10, 116), AutoSize = true, Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold), Visible = !isCust };
+        pnl.Controls.Add(lblCashGiven);
+        _txtCashGiven = new TextBox { Location = new Point(10, 136), Width = DpiHelper.Scale(220, factor), Text = "0", Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold), Visible = !isCust };
         _txtCashGiven.TextChanged += (s, e) => UpdateCashReturnOnly();
 
         _lblCashReturn = new Label
@@ -484,7 +494,8 @@ public class CounterSaleDialog : Form
             Location = new Point(col2, 139),
             AutoSize = true,
             Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
-            ForeColor = UITheme.PrimaryDark
+            ForeColor = UITheme.PrimaryDark,
+            Visible = !isCust
         };
 
         pnl.Controls.AddRange(new Control[] { _txtCustomerName, _txtCustomerPhone, _cboPaymentMethod, _txtDiscount, _txtCashGiven, _lblCashReturn });
@@ -547,7 +558,9 @@ public class CounterSaleDialog : Form
         if (_isDirectMode)
         {
             _lblModeHint.Text = "Chế độ 1 (Tính trực tiếp): Bán lẻ trực tiếp tại quầy, xuất hóa đơn ngay và không cần gắn với đơn đặt sân.";
-            _btnSubmit.Text = "💳 Thanh Toán Trực Tiếp & In Bill";
+            _btnSubmit.Text = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase)
+                ? "Xác Nhận Đặt Mua Đồ"
+                : "💳 Thanh Toán Trực Tiếp & In Bill";
             _btnSubmit.Enabled = _cart.Count > 0;
         }
         else

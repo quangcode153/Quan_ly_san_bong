@@ -147,13 +147,30 @@ public class BranchManagementView : UserControl
             Text = "Sẵn sàng",
             ForeColor = UITheme.TextSecondary,
             Font = new Font("Segoe UI", 8.5f),
-            AutoSize = true,
-            Location = new Point(DpiHelper.Scale(340, factor), DpiHelper.Scale(16, factor))
+            AutoSize = false,
+            AutoEllipsis = true,
+            Height = DpiHelper.Scale(20, factor),
+            Width = DpiHelper.Scale(360, factor),
+            Location = new Point(pad, DpiHelper.Scale(36, factor))
         };
+
+        var actionsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, DpiHelper.Scale(4, factor), 0, 0)
+        };
+        actionsFlow.Controls.AddRange(new Control[]
+        {
+            btnToggleMaintenance, btnAddCourt, btnUpdatePrice, btnUpdateStock, btnReload
+        });
 
         topBar.Controls.AddRange(new Control[]
         {
-            lblTitle, _lblStatus, btnToggleMaintenance, btnUpdateStock, btnUpdatePrice, btnAddCourt, btnReload
+            lblTitle, _lblStatus, actionsFlow
         });
 
         _tabs = new TabControl
@@ -161,6 +178,21 @@ public class BranchManagementView : UserControl
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 9.5f)
         };
+
+        void UpdateTabActionButtons()
+        {
+            bool isAdminOrManager = Forms.MainForm.IsAdminRole(UserSession.Role);
+            bool isSuperAdmin = Forms.MainForm.IsSuperAdminRole(UserSession.Role);
+            int idx = _tabs.SelectedIndex;
+
+            btnToggleMaintenance.Visible = isAdminOrManager && idx == 0;
+            btnAddCourt.Visible = isSuperAdmin && idx == 0;
+            btnUpdatePrice.Visible = isAdminOrManager && idx == 1;
+            btnUpdateStock.Visible = isAdminOrManager && idx == 2;
+            btnReload.Visible = true;
+        }
+        _tabs.SelectedIndexChanged += (_, _) => UpdateTabActionButtons();
+        UpdateTabActionButtons();
 
         _dgvCourts = CreateGrid();
         _dgvCourts.Columns.Add("Id", "Mã");
@@ -200,7 +232,7 @@ public class BranchManagementView : UserControl
 
     private static DataGridView CreateGrid()
     {
-        return new DataGridView
+        var dgv = new DataGridView
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
@@ -212,6 +244,11 @@ public class BranchManagementView : UserControl
             BorderStyle = BorderStyle.None,
             RowHeadersVisible = false
         };
+        dgv.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        dgv.ColumnHeadersHeight = 42;
+        dgv.RowTemplate.Height = 38;
+        dgv.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
+        return dgv;
     }
 
     public async Task LoadDataAsync()

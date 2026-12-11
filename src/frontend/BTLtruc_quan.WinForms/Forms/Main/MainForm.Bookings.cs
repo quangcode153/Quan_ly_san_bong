@@ -255,12 +255,14 @@ public partial class MainForm : Form
         _dgvBookings.ColumnHeadersDefaultCellStyle.BackColor = UITheme.LightBackground;
         _dgvBookings.ColumnHeadersDefaultCellStyle.ForeColor = UITheme.TextPrimary;
         _dgvBookings.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold);
-        _dgvBookings.ColumnHeadersHeight = DpiHelper.Scale(48, factor);
+        _dgvBookings.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        _dgvBookings.ColumnHeadersHeight = DpiHelper.Scale(56, factor);
         _dgvBookings.DefaultCellStyle.Font = new Font("Segoe UI", Math.Max(8.5f, 9f * factor), FontStyle.Regular);
         _dgvBookings.DefaultCellStyle.ForeColor = UITheme.TextPrimary;
         _dgvBookings.DefaultCellStyle.SelectionBackColor = UITheme.PrimaryLight;
         _dgvBookings.DefaultCellStyle.SelectionForeColor = UITheme.TextPrimary;
-        _dgvBookings.RowTemplate.Height = DpiHelper.Scale(34, factor);
+        _dgvBookings.RowTemplate.Height = DpiHelper.Scale(38, factor);
+        _dgvBookings.DefaultCellStyle.Padding = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor));
         _dgvBookings.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
 
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mã Đơn", FillWeight = 12 });
@@ -320,17 +322,26 @@ public partial class MainForm : Form
             }
         };
 
+        bool isCustomer = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
         _emptyBookingsState = new EmptyStateControl
         {
             Dock = DockStyle.Fill,
             Icon = IconChar.Receipt,
             Title = "Không tìm thấy đơn đặt sân nào",
-            Description = "Không có đơn đặt sân nào khớp với từ khóa tìm kiếm hoặc ngày được chọn.\nBạn có thể tạo đơn đặt mới trực tiếp tại Quầy POS.",
-            ActionButtonText = "Mở Quầy POS Tạo Đơn Mới",
+            Description = isCustomer
+                ? "Bạn chưa có đơn đặt sân nào trong ngày được chọn.\nHãy chọn khung giờ trống trên sơ đồ sân để đặt lịch trực tuyến ngay."
+                : "Không có đơn đặt sân nào khớp với từ khóa tìm kiếm hoặc ngày được chọn.\nBạn có thể tạo đơn đặt mới trực tiếp tại Quầy POS.",
+            ActionButtonText = isCustomer ? "+ Đặt Sân Trực Tuyến Ngay" : "Mở Quầy POS Tạo Đơn Mới",
             ShowActionButton = true,
             Visible = false
         };
-        _emptyBookingsState.ActionClick += (s, e) => OpenPosDialog();
+        _emptyBookingsState.ActionClick += (s, e) =>
+        {
+            if (UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase))
+                NavigateTo(1);
+            else
+                OpenPosDialog();
+        };
 
         pnlGridContainer.Controls.Add(_dgvBookings);
         pnlGridContainer.Controls.Add(_emptyBookingsState);
@@ -355,6 +366,7 @@ public partial class MainForm : Form
         }
 
         FilterBookingsGrid();
+        RefreshDashboardMetrics();
     }
 
     private void FilterBookingsGrid()
@@ -407,6 +419,7 @@ public partial class MainForm : Form
                 BookingStatus.CheckedIn => "Đang thi đấu",
                 BookingStatus.Completed => "Đã tất toán",
                 BookingStatus.Cancelled => "Đã hủy",
+                BookingStatus.NoShow => "Vắng mặt (No-show)",
                 _ => b.BookingStatus.ToString()
             };
 
@@ -441,7 +454,7 @@ public partial class MainForm : Form
             string antiSpamWarning = expiredHoldingCount > 0
                 ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
                 : string.Empty;
-            _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
+            _lblBookingsSummary.Text = $"Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
         }
     }
 

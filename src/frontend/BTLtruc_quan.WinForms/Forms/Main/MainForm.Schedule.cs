@@ -261,13 +261,15 @@ public partial class MainForm : Form
 
         var btnQuickSwap = new ModernButton
         {
-            Text = "🔄 Đổi sân",
+            Text = "Đổi sân",
             IconChar = IconChar.ArrowRightArrowLeft,
             IconSize = 14,
-            BackgroundColor = UITheme.StatusConfirmed,
-            HoverColor = ColorTranslator.FromHtml("#EA580C"),
-            ForeColor = Color.White,
-            IconColor = Color.White,
+            BackgroundColor = Color.White,
+            HoverColor = ColorTranslator.FromHtml("#FFF7ED"),
+            BorderColor = UITheme.StatusConfirmed,
+            BorderSize = 1f,
+            ForeColor = UITheme.StatusConfirmed,
+            IconColor = UITheme.StatusConfirmed,
             Size = new Size(DpiHelper.Scale(105, factor), DpiHelper.Scale(32, factor)),
             CornerRadius = 6,
             Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
@@ -278,13 +280,15 @@ public partial class MainForm : Form
 
         var btnQuickCancel = new ModernButton
         {
-            Text = "❌ Hủy ca",
+            Text = "Hủy ca",
             IconChar = IconChar.CalendarXmark,
             IconSize = 14,
-            BackgroundColor = ColorTranslator.FromHtml("#EF4444"),
-            HoverColor = ColorTranslator.FromHtml("#DC2626"),
-            ForeColor = Color.White,
-            IconColor = Color.White,
+            BackgroundColor = Color.White,
+            HoverColor = ColorTranslator.FromHtml("#FEF2F2"),
+            BorderColor = ColorTranslator.FromHtml("#EF4444"),
+            BorderSize = 1f,
+            ForeColor = ColorTranslator.FromHtml("#EF4444"),
+            IconColor = ColorTranslator.FromHtml("#EF4444"),
             Size = new Size(DpiHelper.Scale(100, factor), DpiHelper.Scale(32, factor)),
             CornerRadius = 6,
             Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
@@ -325,7 +329,7 @@ public partial class MainForm : Form
         };
         var btnCustShop = new ModernButton
         {
-            Text = "🛒 Mua Đồ & Dụng Cụ",
+            Text = "Mua Đồ & Dụng Cụ",
             IconChar = IconChar.BagShopping,
             IconSize = 14,
             BackgroundColor = UITheme.PrimaryDark,
@@ -333,6 +337,7 @@ public partial class MainForm : Form
             ForeColor = Color.White,
             IconColor = Color.White,
             Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(32, factor)),
+            AutoSize = false,
             CornerRadius = 6,
             Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
             UseMnemonic = false

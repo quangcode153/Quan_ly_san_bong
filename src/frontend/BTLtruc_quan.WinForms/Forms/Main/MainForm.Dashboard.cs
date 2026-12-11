@@ -160,7 +160,7 @@ public partial class MainForm : Form
 
         var lblQuickActionTitle = new Label
         {
-            Text = "⚡ THAO TÁC NHANH TRONG CA TRỰC",
+            Text = "THAO TÁC NHANH TRONG CA TRỰC",
             ForeColor = UITheme.TextSecondary,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
             Dock = DockStyle.Top,
@@ -275,7 +275,7 @@ public partial class MainForm : Form
 
         _lblSummaryTitle = new Label
         {
-            Text = $"🏟️ TRẠNG THÁI CÁC SÂN THI ĐẤU HÔM NAY ({UserSession.BranchName.ToUpperInvariant()})",
+            Text = $"TRẠNG THÁI CÁC SÂN THI ĐẤU HÔM NAY ({UserSession.BranchName.ToUpperInvariant()})",
             ForeColor = UITheme.TextSecondary,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
             Dock = DockStyle.Top,
@@ -369,7 +369,7 @@ public partial class MainForm : Form
         if (_lblSummaryTitle == null || _summaryFlow == null) return;
 
         float factor = DpiHelper.GetScaleFactor(this);
-        _lblSummaryTitle.Text = $"🏟️ TRẠNG THÁI CÁC SÂN THI ĐẤU HÔM NAY ({UserSession.BranchName.ToUpperInvariant()})";
+        _lblSummaryTitle.Text = $"TRẠNG THÁI CÁC SÂN THI ĐẤU HÔM NAY ({UserSession.BranchName.ToUpperInvariant()})";
         _summaryFlow.SuspendLayout();
         _summaryFlow.Controls.Clear();
 

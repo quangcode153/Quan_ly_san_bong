@@ -178,9 +178,20 @@ public class ModernButton : IconButton
         var bounds = new Rectangle(0, 0, Width, Height);
 
         // 1. Xác định màu nền tương ứng trạng thái
+        Color hoverFill = (_hoverColor == Color.White || _hoverColor == Color.Transparent || _hoverColor == _backgroundColor)
+            ? (_backgroundColor == Color.Transparent ? UITheme.NavySurface : ControlPaint.Dark(_backgroundColor, 0.12f))
+            : _hoverColor;
+
         Color currentColor = _isPressed
             ? _pressedColor
-            : (_isHovered ? _hoverColor : _backgroundColor);
+            : (_isHovered ? hoverFill : _backgroundColor);
+
+        if (BackColor != currentColor && currentColor != Color.Transparent)
+        {
+            BackColor = currentColor;
+        }
+        FlatAppearance.MouseOverBackColor = currentColor == Color.Transparent ? Color.Transparent : hoverFill;
+        FlatAppearance.MouseDownBackColor = currentColor == Color.Transparent ? Color.Transparent : _pressedColor;
 
         // 2. Tô nền bo tròn góc
         using (var brush = new SolidBrush(currentColor))
