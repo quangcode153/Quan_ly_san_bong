@@ -1,19 +1,4 @@
--- ============================================================================
--- Script khởi tạo CSDL SQL Server cho BTLtruc_quan (SportChain Manager)
--- Sinh từ EF Core Migration (Idempotent) - Chạy trực tiếp trên SSMS (F5)
--- Ghi chú: Dữ liệu mẫu (Roles, Users, Branches, Courts, TimeSlots, PriceRules)
--- sẽ được DbInitializer.SeedAsync tự động nạp khi khởi chạy WebApi.
--- ============================================================================
-IF DB_ID(N'BTLtruc_quanDb') IS NULL
-BEGIN
-    CREATE DATABASE [BTLtruc_quanDb];
-END;
-GO
-
-USE [BTLtruc_quanDb];
-GO
-
-IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+﻿IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
 BEGIN
     CREATE TABLE [__EFMigrationsHistory] (
         [migration_id] nvarchar(150) NOT NULL,
@@ -641,7 +626,7 @@ BEGIN
         [created_at] datetime2(0) NOT NULL,
         [updated_at] datetime2(0) NULL,
         CONSTRAINT [pk_users] PRIMARY KEY ([id]),
-        CONSTRAINT [CK_users_branch_role] CHECK (([role_id] IN (2, 3) AND [branch_id] IS NOT NULL) OR ([role_id] NOT IN (2, 3) AND [branch_id] IS NULL)),
+        CONSTRAINT [CK_users_branch_role] CHECK (([role_id] = 2 AND [branch_id] IS NOT NULL) OR ([role_id] <> 2 AND [branch_id] IS NULL)),
         CONSTRAINT [CK_users_no_show] CHECK ([no_show_count] >= 0),
         CONSTRAINT [CK_users_status] CHECK ([status] IN ('Active','Locked')),
         CONSTRAINT [fk_users_branches_branch_id] FOREIGN KEY ([branch_id]) REFERENCES [branches] ([id]) ON DELETE NO ACTION,
@@ -2183,6 +2168,270 @@ IF NOT EXISTS (
 BEGIN
     INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
     VALUES (N'20261015090804_InitialCreate', N'8.0.11');
+END;
+GO
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [users] DROP CONSTRAINT [CK_users_branch_role];
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    DROP INDEX [ix_invoices_booking_id] ON [invoices];
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [bookings] DROP CONSTRAINT [CK_bookings_status];
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    DECLARE @var0 sysname;
+    SELECT @var0 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[invoices]') AND [c].[name] = N'booking_id');
+    IF @var0 IS NOT NULL EXEC(N'ALTER TABLE [invoices] DROP CONSTRAINT [' + @var0 + '];');
+    ALTER TABLE [invoices] ALTER COLUMN [booking_id] bigint NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [branch_id] bigint NOT NULL DEFAULT CAST(0 AS bigint);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [court_fee] decimal(12,0) NOT NULL DEFAULT 0.0;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [customer_name] nvarchar(100) NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [customer_phone] varchar(20) NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [discount_amount] decimal(12,0) NOT NULL DEFAULT 0.0;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [payment_method] varchar(30) NOT NULL DEFAULT '';
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [sale_mode] varchar(30) NOT NULL DEFAULT '';
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [supplement_amount] decimal(12,0) NOT NULL DEFAULT 0.0;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoices] ADD [supplement_summary] nvarchar(500) NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    ALTER TABLE [invoice_items] ADD [counter_product_id] bigint NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    CREATE TABLE [counter_products] (
+        [id] bigint NOT NULL IDENTITY,
+        [branch_id] bigint NOT NULL,
+        [code] varchar(30) NOT NULL,
+        [name] nvarchar(100) NOT NULL,
+        [category] nvarchar(60) NOT NULL,
+        [unit] nvarchar(30) NOT NULL,
+        [price] decimal(12,0) NOT NULL,
+        [stock_qty] int NOT NULL,
+        [is_active] bit NOT NULL,
+        [deleted_at] datetime2(0) NULL,
+        [created_at] datetime2(0) NOT NULL,
+        [updated_at] datetime2(0) NULL,
+        CONSTRAINT [pk_counter_products] PRIMARY KEY ([id]),
+        CONSTRAINT [CK_counter_products_price] CHECK ([price] >= 0),
+        CONSTRAINT [CK_counter_products_stock] CHECK ([stock_qty] >= 0),
+        CONSTRAINT [fk_counter_products_branches_branch_id] FOREIGN KEY ([branch_id]) REFERENCES [branches] ([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    CREATE TABLE [booking_products] (
+        [id] bigint NOT NULL IDENTITY,
+        [booking_id] bigint NOT NULL,
+        [counter_product_id] bigint NOT NULL,
+        [name_snapshot] nvarchar(100) NOT NULL,
+        [category_snapshot] nvarchar(60) NOT NULL,
+        [unit_snapshot] nvarchar(30) NOT NULL,
+        [quantity] int NOT NULL,
+        [unit_price_snapshot] decimal(12,0) NOT NULL,
+        [amount] decimal(12,0) NOT NULL,
+        [added_by_name] nvarchar(100) NULL,
+        [added_at] datetime2(0) NOT NULL,
+        [created_at] datetime2(0) NOT NULL,
+        [updated_at] datetime2(0) NULL,
+        CONSTRAINT [pk_booking_products] PRIMARY KEY ([id]),
+        CONSTRAINT [CK_booking_products_qty] CHECK ([quantity] > 0 AND [unit_price_snapshot] >= 0),
+        CONSTRAINT [fk_booking_products_bookings_booking_id] FOREIGN KEY ([booking_id]) REFERENCES [bookings] ([id]) ON DELETE NO ACTION,
+        CONSTRAINT [fk_booking_products_counter_products_counter_product_id] FOREIGN KEY ([counter_product_id]) REFERENCES [counter_products] ([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [users] ADD CONSTRAINT [CK_users_branch_role] CHECK (([role_id] IN (2, 3) AND [branch_id] IS NOT NULL) OR ([role_id] NOT IN (2, 3) AND [branch_id] IS NULL))');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [ix_invoices_booking_id] ON [invoices] ([booking_id]) WHERE [booking_id] IS NOT NULL');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [invoices] ADD CONSTRAINT [CK_invoices_supplement] CHECK ([supplement_amount] >= 0)');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    EXEC(N'ALTER TABLE [bookings] ADD CONSTRAINT [CK_bookings_status] CHECK ([status] IN (''Holding'',''PendingPayment'',''Deposited'',''Confirmed'',''CheckedIn'',''Completed'',''Cancelled'',''Expired'',''NoShow''))');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    CREATE INDEX [ix_booking_products_booking_id] ON [booking_products] ([booking_id]);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    CREATE INDEX [ix_booking_products_counter_product_id] ON [booking_products] ([counter_product_id]);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    EXEC(N'CREATE UNIQUE INDEX [ix_counter_products_branch_id_code] ON [counter_products] ([branch_id], [code]) WHERE [deleted_at] IS NULL');
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [migration_id] = N'20261211113500_AddCounterProductsAndInvoiceSupplements'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([migration_id], [product_version])
+    VALUES (N'20261211113500_AddCounterProductsAndInvoiceSupplements', N'8.0.11');
 END;
 GO
 

@@ -240,10 +240,37 @@ public class PosService : IPosService
 
         // Tạo hóa đơn POS (Invoice)
         string invoiceCode = $"INV-{DateTime.UtcNow:yyyyMMdd}-{booking.Id:D4}";
+
+        var bookingServices = await _context.BookingServices
+            .Where(bs => bs.BookingId == booking.Id)
+            .ToListAsync(cancellationToken);
+
+        var bookingProducts = await _context.BookingProducts
+            .Where(bp => bp.BookingId == booking.Id)
+            .ToListAsync(cancellationToken);
+
+        decimal supplementAmount = bookingProducts.Sum(bp => bp.Amount);
+        string? supplementSummary = bookingProducts.Count > 0
+            ? string.Join(", ", bookingProducts.GroupBy(p => p.NameSnapshot).Select(g => $"{g.Key} x{g.Sum(x => x.Quantity)}"))
+            : null;
+        if (supplementSummary != null && supplementSummary.Length > 500)
+        {
+            supplementSummary = supplementSummary[..497] + "...";
+        }
+
         var invoice = new Invoice
         {
             BookingId = booking.Id,
+            BranchId = booking.BranchId,
             InvoiceNo = invoiceCode,
+            SaleMode = "BookingBill",
+            CustomerName = booking.Customer?.FullName ?? "Khách đặt sân",
+            CustomerPhone = booking.Customer?.Phone,
+            PaymentMethod = request.PaymentMethod,
+            CourtFee = booking.SlotAmount,
+            SupplementAmount = supplementAmount,
+            SupplementSummary = supplementSummary,
+            DiscountAmount = booking.DiscountAmount,
             TotalAmount = booking.TotalAmount,
             IssuedAt = DateTime.UtcNow,
             IssuedByName = request.PerformerName
@@ -254,16 +281,12 @@ public class PosService : IPosService
         {
             ItemType = InvoiceItemType.Slot,
             Description = $"Tiền thuê sân (Đơn {booking.Code})",
-            Quantity = booking.Slots.Count,
+            Quantity = Math.Max(1, booking.Slots.Count),
             UnitPrice = booking.SlotAmount,
             Amount = booking.SlotAmount
         });
 
         // Chi tiết dịch vụ nếu có
-        var bookingServices = await _context.BookingServices
-            .Where(bs => bs.BookingId == booking.Id)
-            .ToListAsync(cancellationToken);
-
         var serviceDetailsDto = new List<BookingServiceDetailDto>();
         foreach (var bs in bookingServices)
         {
@@ -282,6 +305,29 @@ public class PosService : IPosService
                 ServiceItemName = bs.NameSnapshot,
                 Quantity = bs.Quantity,
                 UnitPrice = bs.UnitPriceSnapshot
+            });
+        }
+
+        // Chi tiết thực phẩm bổ sung & dụng cụ tại quầy gộp theo bill
+        foreach (var bp in bookingProducts)
+        {
+            invoice.Items.Add(new InvoiceItem
+            {
+                CounterProductId = bp.CounterProductId,
+                ItemType = InvoiceItemType.Supplement,
+                Description = $"{bp.NameSnapshot} ({bp.CategorySnapshot})",
+                Quantity = bp.Quantity,
+                UnitPrice = bp.UnitPriceSnapshot,
+                Amount = bp.Amount
+            });
+
+            serviceDetailsDto.Add(new BookingServiceDetailDto
+            {
+                ServiceItemId = (int)bp.CounterProductId,
+                ServiceItemName = bp.NameSnapshot,
+                Unit = bp.UnitSnapshot,
+                Quantity = bp.Quantity,
+                UnitPrice = bp.UnitPriceSnapshot
             });
         }
 
@@ -350,7 +396,10 @@ public class PosService : IPosService
                 CustomerName = booking.Customer?.FullName ?? string.Empty,
                 CustomerPhone = booking.Customer?.Phone ?? string.Empty,
                 CourtFee = booking.SlotAmount,
-                ServiceFee = booking.ServiceAmount,
+                ServiceFee = Math.Max(0, booking.ServiceAmount - supplementAmount),
+                SupplementAmount = supplementAmount,
+                SupplementSummary = supplementSummary,
+                SaleMode = "BookingBill",
                 DiscountAmount = booking.DiscountAmount,
                 DepositPaid = booking.DepositAmount,
                 CashGiven = request.CashGiven,
@@ -403,5 +452,346 @@ public class PosService : IPosService
                 Price = s.PriceSnapshot
             }).ToList()
         };
+    }
+
+    public async Task<List<CounterProductDto>> GetCounterProductsAsync(int branchId, string? category = null, CancellationToken cancellationToken = default)
+    {
+        var query = _context.CounterProducts
+            .Where(p => p.BranchId == branchId && p.DeletedAt == null && p.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(category) && !string.Equals(category, "Tất cả", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(p => p.Category == category);
+        }
+
+        return await query
+            .OrderBy(p => p.Category)
+            .ThenBy(p => p.Name)
+            .Select(p => new CounterProductDto
+            {
+                Id = (int)p.Id,
+                BranchId = (int)p.BranchId,
+                Code = p.Code,
+                Name = p.Name,
+                Category = p.Category,
+                Unit = p.Unit,
+                Price = p.Price,
+                StockQuantity = p.StockQty,
+                IsActive = p.IsActive
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<CounterProductDto> CreateCounterProductAsync(CreateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new ArgumentException("Tên sản phẩm không được để trống.");
+        if (request.Price < 0)
+            throw new ArgumentException("Giá sản phẩm không hợp lệ.");
+        if (request.StockQuantity < 0)
+            throw new ArgumentException("Số lượng tồn kho không hợp lệ.");
+
+        string code = string.IsNullOrWhiteSpace(request.Code)
+            ? $"SP-{DateTime.UtcNow:HHmmss}"
+            : request.Code.Trim().ToUpperInvariant();
+
+        var entity = new CounterProduct
+        {
+            BranchId = request.BranchId > 0 ? request.BranchId : 1,
+            Code = code,
+            Name = request.Name.Trim(),
+            Category = string.IsNullOrWhiteSpace(request.Category) ? "Thực phẩm & Đồ uống" : request.Category.Trim(),
+            Unit = string.IsNullOrWhiteSpace(request.Unit) ? "Cái" : request.Unit.Trim(),
+            Price = request.Price,
+            StockQty = request.StockQuantity,
+            IsActive = true
+        };
+
+        _context.CounterProducts.Add(entity);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)entity.BranchId,
+            Action = "CREATE_COUNTER_PRODUCT",
+            EntityName = "CounterProduct",
+            EntityId = entity.Id.ToString(),
+            NewValue = $"{entity.Name} ({entity.Price:N0}đ/{entity.Unit})"
+        }, cancellationToken);
+
+        return new CounterProductDto
+        {
+            Id = (int)entity.Id,
+            BranchId = (int)entity.BranchId,
+            Code = entity.Code,
+            Name = entity.Name,
+            Category = entity.Category,
+            Unit = entity.Unit,
+            Price = entity.Price,
+            StockQuantity = entity.StockQty,
+            IsActive = entity.IsActive
+        };
+    }
+
+    public async Task<CounterProductDto> UpdateCounterProductAsync(int id, UpdateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default)
+    {
+        var entity = await _context.CounterProducts.FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null, cancellationToken);
+        if (entity == null)
+            throw new KeyNotFoundException($"Không tìm thấy sản phẩm quầy ID {id}.");
+
+        if (request.Price < 0 || request.StockQuantity < 0)
+            throw new ArgumentException("Giá và tồn kho phải >= 0.");
+
+        entity.Name = string.IsNullOrWhiteSpace(request.Name) ? entity.Name : request.Name.Trim();
+        entity.Category = string.IsNullOrWhiteSpace(request.Category) ? entity.Category : request.Category.Trim();
+        entity.Unit = string.IsNullOrWhiteSpace(request.Unit) ? entity.Unit : request.Unit.Trim();
+        entity.Price = request.Price;
+        entity.StockQty = request.StockQuantity;
+        entity.IsActive = request.IsActive;
+        entity.UpdatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return new CounterProductDto
+        {
+            Id = (int)entity.Id,
+            BranchId = (int)entity.BranchId,
+            Code = entity.Code,
+            Name = entity.Name,
+            Category = entity.Category,
+            Unit = entity.Unit,
+            Price = entity.Price,
+            StockQuantity = entity.StockQty,
+            IsActive = entity.IsActive
+        };
+    }
+
+    public async Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Items == null || request.Items.Count == 0)
+            throw new ArgumentException("Vui lòng chọn ít nhất 1 sản phẩm để tính tiền trực tiếp.");
+
+        var productIds = request.Items.Select(i => (long)i.CounterProductId).Distinct().ToList();
+        var products = await _context.CounterProducts
+            .Where(p => productIds.Contains(p.Id) && p.DeletedAt == null && p.IsActive)
+            .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+        decimal subtotal = 0m;
+        var summaryParts = new List<string>();
+        var detailDtos = new List<BookingServiceDetailDto>();
+        var invoiceItems = new List<InvoiceItem>();
+
+        foreach (var item in request.Items)
+        {
+            if (item.Quantity <= 0)
+                throw new ArgumentException("Số lượng sản phẩm phải lớn hơn 0.");
+
+            if (!products.TryGetValue(item.CounterProductId, out var product))
+                throw new KeyNotFoundException($"Không tìm thấy sản phẩm quầy ID {item.CounterProductId}.");
+
+            if (product.StockQty < item.Quantity)
+                throw new InvalidOperationException($"Sản phẩm '{product.Name}' chỉ còn {product.StockQty} {product.Unit} trong kho.");
+
+            product.StockQty -= item.Quantity;
+            decimal lineTotal = product.Price * item.Quantity;
+            subtotal += lineTotal;
+            summaryParts.Add($"{product.Name} x{item.Quantity}");
+
+            invoiceItems.Add(new InvoiceItem
+            {
+                CounterProductId = product.Id,
+                ItemType = InvoiceItemType.Supplement,
+                Description = $"{product.Name} ({product.Category})",
+                Quantity = item.Quantity,
+                UnitPrice = product.Price,
+                Amount = lineTotal
+            });
+
+            detailDtos.Add(new BookingServiceDetailDto
+            {
+                ServiceItemId = (int)product.Id,
+                ServiceItemName = product.Name,
+                Unit = product.Unit,
+                Quantity = item.Quantity,
+                UnitPrice = product.Price
+            });
+        }
+
+        decimal discount = Math.Max(0, request.DiscountAmount);
+        decimal totalAmount = Math.Max(0, subtotal - discount);
+
+        if (request.PaymentMethod == PaymentMethod.Cash && request.CashGiven < totalAmount)
+        {
+            throw new InvalidOperationException($"Số tiền khách đưa ({request.CashGiven:N0}đ) chưa đủ thanh toán ({totalAmount:N0}đ).");
+        }
+
+        string summary = string.Join(", ", summaryParts);
+        if (summary.Length > 500) summary = summary[..497] + "...";
+
+        int branchId = request.BranchId > 0 ? request.BranchId : 1;
+        var branch = await _context.Branches.FindAsync(new object[] { (long)branchId }, cancellationToken);
+        string invoiceCode = $"POS-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(10, 99)}";
+
+        var invoice = new Invoice
+        {
+            BookingId = null,
+            BranchId = branchId,
+            InvoiceNo = invoiceCode,
+            SaleMode = "Direct",
+            CustomerName = string.IsNullOrWhiteSpace(request.CustomerName) ? "Khách mua lẻ tại quầy" : request.CustomerName.Trim(),
+            CustomerPhone = string.IsNullOrWhiteSpace(request.CustomerPhone) ? null : request.CustomerPhone.Trim(),
+            PaymentMethod = request.PaymentMethod,
+            CourtFee = 0m,
+            SupplementAmount = subtotal,
+            SupplementSummary = summary,
+            DiscountAmount = discount,
+            TotalAmount = totalAmount,
+            IssuedAt = DateTime.UtcNow,
+            IssuedByName = request.PerformerName,
+            Items = invoiceItems
+        };
+
+        _context.Invoices.Add(invoice);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = request.PerformerName,
+            BranchId = branchId,
+            Action = "POS_DIRECT_SALE",
+            EntityName = "Invoice",
+            EntityId = invoice.Id.ToString(),
+            NewValue = $"Bán trực tiếp {totalAmount:N0}đ ({summary})",
+            Notes = request.Notes
+        }, cancellationToken);
+
+        decimal cashGiven = request.PaymentMethod == PaymentMethod.Cash ? request.CashGiven : totalAmount;
+        decimal cashReturn = Math.Max(0, cashGiven - totalAmount);
+
+        return new PosCheckoutResponseDto
+        {
+            Success = true,
+            Message = $"Thanh toán trực tiếp thành công hóa đơn {invoiceCode}",
+            CashReturn = cashReturn,
+            Invoice = new InvoiceDto
+            {
+                Id = (int)invoice.Id,
+                InvoiceCode = invoiceCode,
+                BookingId = 0,
+                BookingCode = "BÁN LẺ TẠI QUẦY",
+                BranchId = branchId,
+                BranchName = branch?.Name ?? "Chi nhánh SportChain",
+                CustomerName = invoice.CustomerName ?? "Khách mua lẻ tại quầy",
+                CustomerPhone = invoice.CustomerPhone ?? "---",
+                CourtFee = 0m,
+                ServiceFee = 0m,
+                SupplementAmount = subtotal,
+                SupplementSummary = summary,
+                SaleMode = "Direct",
+                DiscountAmount = discount,
+                DepositPaid = 0m,
+                CashGiven = cashGiven,
+                PaymentMethod = request.PaymentMethod,
+                CashierName = request.PerformerName,
+                CreatedAt = invoice.IssuedAt,
+                ServiceDetails = detailDtos
+            }
+        };
+    }
+
+    public async Task<List<BookingProductItemDto>> AttachProductsToBookingAsync(AttachProductsToBookingRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Items == null || request.Items.Count == 0)
+            throw new ArgumentException("Vui lòng chọn ít nhất 1 sản phẩm để gộp vào bill.");
+
+        var booking = await _context.Bookings.FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
+        if (booking == null)
+            throw new KeyNotFoundException($"Không tìm thấy đơn đặt ID {request.BookingId}.");
+
+        if (booking.Status != BookingStatus.CheckedIn && booking.Status != BookingStatus.Confirmed && booking.Status != BookingStatus.Holding)
+        {
+            throw new InvalidOperationException($"Chỉ có thể gộp sản phẩm vào đơn đang hoạt động (CheckedIn/Confirmed/Holding). Trạng thái hiện tại: {booking.Status}.");
+        }
+
+        var productIds = request.Items.Select(i => (long)i.CounterProductId).Distinct().ToList();
+        var products = await _context.CounterProducts
+            .Where(p => productIds.Contains(p.Id) && p.DeletedAt == null && p.IsActive)
+            .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+        decimal addedAmount = 0m;
+        var summaryParts = new List<string>();
+        var createdRows = new List<BookingProduct>();
+
+        foreach (var item in request.Items)
+        {
+            if (item.Quantity <= 0)
+                throw new ArgumentException("Số lượng sản phẩm phải lớn hơn 0.");
+
+            if (!products.TryGetValue(item.CounterProductId, out var product))
+                throw new KeyNotFoundException($"Không tìm thấy sản phẩm quầy ID {item.CounterProductId}.");
+
+            if (product.StockQty < item.Quantity)
+                throw new InvalidOperationException($"Sản phẩm '{product.Name}' chỉ còn {product.StockQty} {product.Unit} trong kho.");
+
+            product.StockQty -= item.Quantity;
+            decimal lineTotal = product.Price * item.Quantity;
+            addedAmount += lineTotal;
+            summaryParts.Add($"{product.Name} x{item.Quantity}");
+
+            var bp = new BookingProduct
+            {
+                BookingId = booking.Id,
+                CounterProductId = product.Id,
+                NameSnapshot = product.Name,
+                CategorySnapshot = product.Category,
+                UnitSnapshot = product.Unit,
+                Quantity = item.Quantity,
+                UnitPriceSnapshot = product.Price,
+                Amount = lineTotal,
+                AddedByName = request.PerformerName,
+                AddedAt = DateTime.UtcNow
+            };
+            createdRows.Add(bp);
+            _context.BookingProducts.Add(bp);
+        }
+
+        booking.ServiceAmount += addedAmount;
+        booking.TotalAmount = Math.Max(0, booking.SlotAmount + booking.ServiceAmount - booking.DiscountAmount);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = request.PerformerName,
+            BranchId = (int)booking.BranchId,
+            Action = "BOOKING_ADD_PRODUCTS",
+            EntityName = "Booking",
+            EntityId = booking.Id.ToString(),
+            NewValue = $"Gộp vào bill {booking.Code}: {string.Join(", ", summaryParts)} (+{addedAmount:N0}đ)"
+        }, cancellationToken);
+
+        return await GetBookingProductsAsync(request.BookingId, cancellationToken);
+    }
+
+    public async Task<List<BookingProductItemDto>> GetBookingProductsAsync(int bookingId, CancellationToken cancellationToken = default)
+    {
+        return await _context.BookingProducts
+            .Where(bp => bp.BookingId == bookingId)
+            .OrderBy(bp => bp.AddedAt)
+            .Select(bp => new BookingProductItemDto
+            {
+                Id = (int)bp.Id,
+                CounterProductId = (int)bp.CounterProductId,
+                ProductName = bp.NameSnapshot,
+                Category = bp.CategorySnapshot,
+                Unit = bp.UnitSnapshot,
+                Quantity = bp.Quantity,
+                UnitPrice = bp.UnitPriceSnapshot,
+                Amount = bp.Amount,
+                AddedByName = bp.AddedByName,
+                AddedAt = bp.AddedAt
+            })
+            .ToListAsync(cancellationToken);
     }
 }

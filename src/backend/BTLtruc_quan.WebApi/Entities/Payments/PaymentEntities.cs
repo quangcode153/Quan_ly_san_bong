@@ -25,20 +25,30 @@ public class Payment : BaseEntity
 
 public class Invoice : BaseEntity
 {
-    public long BookingId { get; set; }
+    public long? BookingId { get; set; }
+    public long BranchId { get; set; } = 1;
     public string InvoiceNo { get; set; } = string.Empty;
+    public string SaleMode { get; set; } = "BookingBill";
+    public string? CustomerName { get; set; }
+    public string? CustomerPhone { get; set; }
+    public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
+    public decimal CourtFee { get; set; }
+    public decimal SupplementAmount { get; set; }
+    public string? SupplementSummary { get; set; }
+    public decimal DiscountAmount { get; set; }
     public decimal TotalAmount { get; set; }
     public DateTime IssuedAt { get; set; } = DateTime.UtcNow;
     public string? IssuedByName { get; set; }
     public string? PdfPath { get; set; }
 
-    public Booking Booking { get; set; } = null!;
+    public Booking? Booking { get; set; }
     public ICollection<InvoiceItem> Items { get; set; } = new List<InvoiceItem>();
 }
 
 public class InvoiceItem : BaseEntity
 {
     public long InvoiceId { get; set; }
+    public long? CounterProductId { get; set; }
     public InvoiceItemType ItemType { get; set; }
     public string Description { get; set; } = string.Empty;
     public int Quantity { get; set; } = 1;

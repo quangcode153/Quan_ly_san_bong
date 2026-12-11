@@ -39,5 +39,42 @@ public class PosApiService : BaseApiClient
     {
         return await GetAsync<BookingDto>($"pos/booking/{bookingId}", cancellationToken);
     }
+
+    /// <summary>
+    /// Lấy danh mục sản phẩm bán tại quầy (Thực phẩm & Dụng cụ)
+    /// </summary>
+    public static async Task<List<CounterProductDto>> GetCounterProductsAsync(int branchId, string? category = null, CancellationToken cancellationToken = default)
+    {
+        string url = $"pos/products?branchId={branchId}";
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            url += $"&category={Uri.EscapeDataString(category)}";
+        }
+        return await GetAsync<List<CounterProductDto>>(url, cancellationToken);
+    }
+
+    /// <summary>
+    /// Chế độ 1: Tính tiền trực tiếp tại quầy (Bán lẻ không gắn đơn sân)
+    /// </summary>
+    public static async Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<PosCheckoutResponseDto>("pos/counter-sale", request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Chế độ 2: Gộp thực phẩm / dụng cụ vào Bill của đơn đặt sân
+    /// </summary>
+    public static async Task<List<BookingProductItemDto>> AttachProductsToBookingAsync(AttachProductsToBookingRequest request, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<List<BookingProductItemDto>>("pos/booking-add-products", request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lấy danh sách sản phẩm đã gộp vào đơn đặt sân
+    /// </summary>
+    public static async Task<List<BookingProductItemDto>> GetBookingProductsAsync(int bookingId, CancellationToken cancellationToken = default)
+    {
+        return await GetAsync<List<BookingProductItemDto>>($"pos/booking/{bookingId}/products", cancellationToken);
+    }
 }
 

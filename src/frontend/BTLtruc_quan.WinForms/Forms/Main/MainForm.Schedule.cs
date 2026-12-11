@@ -288,11 +288,28 @@ public partial class MainForm : Form
             Size = new Size(DpiHelper.Scale(100, factor), DpiHelper.Scale(32, factor)),
             CornerRadius = 6,
             Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
         btnQuickCancel.Click += (s, e) => OpenPosDialog(initialTab: 3);
 
-        posActionsFlow.Controls.AddRange(new Control[] { btnQuickCheckIn, btnQuickCheckout, btnQuickSwap, btnQuickCancel });
+        var btnCounterSale = new ModernButton
+        {
+            Text = "🛒 Bán Hàng Quầy",
+            IconChar = IconChar.CartShopping,
+            IconSize = 14,
+            BackgroundColor = UITheme.NavySurface,
+            HoverColor = UITheme.DarkNavy,
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(145, factor), DpiHelper.Scale(32, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
+            UseMnemonic = false
+        };
+        btnCounterSale.Click += (s, e) => OpenCounterSaleDialog();
+
+        posActionsFlow.Controls.AddRange(new Control[] { btnQuickCheckIn, btnQuickCheckout, btnQuickSwap, btnQuickCancel, btnCounterSale });
 
         _pnlSchedulePosActions = posActionsFlow;
         posActionBar.Controls.Add(posActionsFlow);
@@ -394,6 +411,24 @@ public partial class MainForm : Form
         }
         var allCourts = _fullMatrixData?.Rows ?? new List<CourtGridRowDto>();
         using var dlg = new PosActionDialog(cell, row, slot, initialTab, allCourts);
+        dlg.ShowDialog(this);
+        if (dlg.HasDataChanged)
+        {
+            ApplyCourtMatrixFilter();
+            RefreshDashboardMetrics();
+            _ = LoadBookingsDataAsync();
+        }
+    }
+
+    public void OpenCounterSaleDialog(CourtTimeSlotCellDto? preselectCell = null)
+    {
+        if (IsCustomerRole(UserSession.Role))
+        {
+            MessageBox.Show("Chức năng bán hàng quầy POS chỉ dành cho Nhân viên / Quản lý.", "Phân quyền", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var allCourts = _fullMatrixData?.Rows ?? new List<CourtGridRowDto>();
+        using var dlg = new CounterSaleDialog(allCourts, preselectCell);
         dlg.ShowDialog(this);
         if (dlg.HasDataChanged)
         {

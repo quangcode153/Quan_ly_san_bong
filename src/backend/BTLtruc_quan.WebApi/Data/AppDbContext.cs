@@ -58,6 +58,8 @@ public class AppDbContext : DbContext
     // Nhóm F: Dịch vụ & Thiết bị
     public DbSet<Service> Services => Set<Service>();
     public DbSet<BookingService> BookingServices => Set<BookingService>();
+    public DbSet<CounterProduct> CounterProducts => Set<CounterProduct>();
+    public DbSet<BookingProduct> BookingProducts => Set<BookingProduct>();
     public DbSet<Equipment> Equipment => Set<Equipment>();
     public DbSet<Incident> Incidents => Set<Incident>();
 

@@ -263,6 +263,26 @@ public static class DbInitializer
             await context.SaveChangesAsync();
         }
 
+        // 9b. Seed Sản phẩm bán tại quầy (CounterProducts: Thực phẩm & Dụng cụ thể thao)
+        if (!await context.CounterProducts.AnyAsync(p => p.BranchId == branch.Id))
+        {
+            await context.CounterProducts.AddRangeAsync(
+                new CounterProduct { BranchId = branch.Id, Code = "TP-001", Name = "Nước suối Aquafina 500ml", Category = "Thực phẩm & Đồ uống", Unit = "Chai", Price = 10000m, StockQty = 120, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "TP-002", Name = "Nước tăng lực RedBull", Category = "Thực phẩm & Đồ uống", Unit = "Lon", Price = 20000m, StockQty = 80, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "TP-003", Name = "Nước bù khoáng Revive", Category = "Thực phẩm & Đồ uống", Unit = "Chai", Price = 15000m, StockQty = 95, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "TP-004", Name = "Trà chanh giải nhiệt", Category = "Thực phẩm & Đồ uống", Unit = "Ly", Price = 15000m, StockQty = 60, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "TP-005", Name = "Bánh mì sandwich năng lượng", Category = "Thực phẩm & Đồ uống", Unit = "Phần", Price = 25000m, StockQty = 40, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "TP-006", Name = "Thanh Protein Bar bổ sung", Category = "Thực phẩm & Đồ uống", Unit = "Thanh", Price = 35000m, StockQty = 50, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-001", Name = "Quấn cán vợt Yonex", Category = "Dụng cụ thể thao", Unit = "Cuộn", Price = 25000m, StockQty = 60, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-002", Name = "Ống cầu lông Hải Yến (12 quả)", Category = "Dụng cụ thể thao", Unit = "Ống", Price = 240000m, StockQty = 30, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-003", Name = "Thuê vợt cầu lông / Pickleball", Category = "Dụng cụ thể thao", Unit = "Cây", Price = 40000m, StockQty = 20, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-004", Name = "Thuê bóng đá số 5 & áo tập", Category = "Dụng cụ thể thao", Unit = "Bộ", Price = 30000m, StockQty = 25, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-005", Name = "Tất thể thao chống trượt", Category = "Dụng cụ thể thao", Unit = "Đôi", Price = 45000m, StockQty = 40, IsActive = true },
+                new CounterProduct { BranchId = branch.Id, Code = "DC-006", Name = "Khăn lạnh thể thao", Category = "Dụng cụ thể thao", Unit = "Cái", Price = 5000m, StockQty = 100, IsActive = true }
+            );
+            await context.SaveChangesAsync();
+        }
+
         // 10. Seed nhiều Đơn đặt sân thực tế trong SQL Server đủ mọi trạng thái để test
         if (!await context.Bookings.AnyAsync(b => b.BranchId == branch.Id))
         {

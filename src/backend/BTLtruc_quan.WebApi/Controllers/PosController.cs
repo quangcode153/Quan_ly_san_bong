@@ -97,5 +97,133 @@ public class PosController : ControllerBase
         }
         return Ok(ApiResponse<BookingDto>.Ok(result));
     }
+
+    /// <summary>
+    /// Lấy danh mục sản phẩm bán tại quầy (Thực phẩm & Dụng cụ)
+    /// </summary>
+    [HttpGet("products")]
+    public async Task<ActionResult<ApiResponse<List<CounterProductDto>>>> GetCounterProducts(
+        [FromQuery] int branchId,
+        [FromQuery] string? category,
+        CancellationToken cancellationToken)
+    {
+        var products = await _posService.GetCounterProductsAsync(branchId, category, cancellationToken);
+        return Ok(ApiResponse<List<CounterProductDto>>.Ok(products));
+    }
+
+    /// <summary>
+    /// Tạo sản phẩm mới tại quầy (Admin / Quản lý chi nhánh)
+    /// </summary>
+    [HttpPost("products")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<CounterProductDto>>> CreateCounterProduct(
+        [FromBody] CreateCounterProductRequest request,
+        [FromQuery] string? performerName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            var created = await _posService.CreateCounterProductAsync(request, performer, cancellationToken);
+            return Ok(ApiResponse<CounterProductDto>.Ok(created, "Đã thêm sản phẩm quầy mới."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<CounterProductDto>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Cập nhật sản phẩm tại quầy (Admin / Quản lý chi nhánh)
+    /// </summary>
+    [HttpPut("products/{id}")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<CounterProductDto>>> UpdateCounterProduct(
+        int id,
+        [FromBody] UpdateCounterProductRequest request,
+        [FromQuery] string? performerName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            var updated = await _posService.UpdateCounterProductAsync(id, request, performer, cancellationToken);
+            return Ok(ApiResponse<CounterProductDto>.Ok(updated, "Đã cập nhật sản phẩm quầy."));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<CounterProductDto>.Fail(ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<CounterProductDto>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Chế độ 1: Tính tiền trực tiếp tại quầy (Bán lẻ thực phẩm / dụng cụ, xuất bill riêng)
+    /// </summary>
+    [HttpPost("counter-sale")]
+    public async Task<ActionResult<ApiResponse<PosCheckoutResponseDto>>> ProcessDirectCounterSale(
+        [FromBody] CounterDirectSaleRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _posService.ProcessDirectCounterSaleAsync(request, cancellationToken);
+            return Ok(ApiResponse<PosCheckoutResponseDto>.Ok(result, result.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<PosCheckoutResponseDto>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<PosCheckoutResponseDto>.Fail(ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<PosCheckoutResponseDto>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Chế độ 2: Gộp thực phẩm / dụng cụ vào Bill của đơn đặt sân
+    /// </summary>
+    [HttpPost("booking-add-products")]
+    public async Task<ActionResult<ApiResponse<List<BookingProductItemDto>>>> AttachProductsToBooking(
+        [FromBody] AttachProductsToBookingRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _posService.AttachProductsToBookingAsync(request, cancellationToken);
+            return Ok(ApiResponse<List<BookingProductItemDto>>.Ok(result, "Đã gộp sản phẩm vào bill đơn đặt sân."));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<List<BookingProductItemDto>>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<List<BookingProductItemDto>>.Fail(ex.Message));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<List<BookingProductItemDto>>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Lấy danh sách thực phẩm / dụng cụ đã gộp vào đơn đặt sân
+    /// </summary>
+    [HttpGet("booking/{id}/products")]
+    public async Task<ActionResult<ApiResponse<List<BookingProductItemDto>>>> GetBookingProducts(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var items = await _posService.GetBookingProductsAsync(id, cancellationToken);
+        return Ok(ApiResponse<List<BookingProductItemDto>>.Ok(items));
+    }
 }
 

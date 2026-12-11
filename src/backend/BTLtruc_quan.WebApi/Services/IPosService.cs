@@ -27,5 +27,35 @@ public interface IPosService
     /// Lấy chi tiết thông tin đơn đặt phục vụ màn hình POS thu ngân
     /// </summary>
     Task<BookingDto?> GetPosBookingDetailsAsync(int bookingId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy danh mục sản phẩm bán tại quầy (Thực phẩm, Đồ uống, Dụng cụ)
+    /// </summary>
+    Task<List<CounterProductDto>> GetCounterProductsAsync(int branchId, string? category = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Thêm sản phẩm mới vào bảng counter_products
+    /// </summary>
+    Task<CounterProductDto> CreateCounterProductAsync(CreateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Cập nhật thông tin / giá / tồn kho sản phẩm tại quầy
+    /// </summary>
+    Task<CounterProductDto> UpdateCounterProductAsync(int id, UpdateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Chế độ 1: Tính trực tiếp tại quầy (Bán lẻ thực phẩm / dụng cụ, tạo bill riêng không gắn ca sân)
+    /// </summary>
+    Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Chế độ 2: Tính theo Bill (Gộp thực phẩm / dụng cụ vào đơn đặt sân)
+    /// </summary>
+    Task<List<BookingProductItemDto>> AttachProductsToBookingAsync(AttachProductsToBookingRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy danh sách thực phẩm bổ sung / dụng cụ đã gộp vào đơn đặt sân
+    /// </summary>
+    Task<List<BookingProductItemDto>> GetBookingProductsAsync(int bookingId, CancellationToken cancellationToken = default);
 }
 

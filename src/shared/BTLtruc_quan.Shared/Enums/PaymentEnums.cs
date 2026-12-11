@@ -48,7 +48,14 @@ public enum InvoiceItemType
 {
     Slot = 1,
     Service = 2,
-    Discount = 3
+    Discount = 3,
+    Supplement = 4
+}
+
+public enum CounterSaleMode
+{
+    Direct = 1,
+    AttachedToBooking = 2
 }
 
 public enum VoucherDiscountType

@@ -153,11 +153,15 @@ public class InvoicePreviewDialog : Form
         dgvItems.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đơn giá (đ)", FillWeight = 25 });
         dgvItems.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thành tiền (đ)", FillWeight = 28 });
 
-        // Dòng 1: Tiền thuê ca sân
-        dgvItems.Rows.Add("1", $"Tiền thuê sân ({_invoice.BookingCode})", "Ca", "1", _invoice.CourtFee.ToString("N0"), _invoice.CourtFee.ToString("N0"));
+        // Dòng 1: Tiền thuê ca sân (chỉ hiển thị nếu có tiền sân)
+        int stt = 1;
+        if (_invoice.CourtFee > 0)
+        {
+            dgvItems.Rows.Add(stt.ToString(), $"Tiền thuê sân ({_invoice.BookingCode})", "Ca", "1", _invoice.CourtFee.ToString("N0"), _invoice.CourtFee.ToString("N0"));
+            stt++;
+        }
 
-        // Các dòng dịch vụ phụ thu (nước uống, vợt...)
-        int stt = 2;
+        // Các dòng dịch vụ phụ thu / thực phẩm bổ sung / dụng cụ
         if (_invoice.ServiceDetails != null)
         {
             foreach (var svc in _invoice.ServiceDetails)
@@ -182,16 +186,19 @@ public class InvoicePreviewDialog : Form
             e.Graphics.DrawRectangle(borderPen, 0, 0, pnlSummary.Width - 1, pnlSummary.Height - 1);
         };
 
+        string modeLabel = string.Equals(_invoice.SaleMode, "Direct", StringComparison.OrdinalIgnoreCase)
+            ? "Bán lẻ trực tiếp tại quầy"
+            : "Tất toán theo Bill đơn sân";
+
         var lblCalc = new Label
         {
-            Text = $"Tiền thuê sân gốc: {_invoice.CourtFee:N0} đ\n" +
-                   $"Tổng dịch vụ phụ thu: {_invoice.ServiceFee:N0} đ\n" +
+            Text = $"Chế độ: {modeLabel}\n" +
+                   $"Tiền thuê sân gốc: {_invoice.CourtFee:N0} đ\n" +
+                   $"Dịch vụ sân: {_invoice.ServiceFee:N0} đ  •  Thực phẩm & Dụng cụ: {_invoice.SupplementAmount:N0} đ\n" +
                    $"Giảm giá / Chiết khấu: -{_invoice.DiscountAmount:N0} đ\n" +
-                   $"TỔNG HÓA ĐƠN DỊCH VỤ: {_invoice.TotalAmount:N0} đ\n" +
-                   $"Đã nộp cọc trước (Pha 1 - 30%): -{_invoice.DepositPaid:N0} đ\n" +
-                   $"SỐ TIỀN THỰC THU TẠI QUẦY (Pha 2): {_invoice.FinalPaid:N0} đ\n" +
-                   $"Khách đưa: {_invoice.CashGiven:N0} đ  •  Tiền thối lại: {_invoice.CashReturn:N0} đ\n" +
-                   $"Hình thức: {_invoice.PaymentMethodName}",
+                   $"TỔNG HÓA ĐƠN: {_invoice.TotalAmount:N0} đ\n" +
+                   $"Đã nộp cọc trước: -{_invoice.DepositPaid:N0} đ  •  THỰC THU TẠI QUẦY: {_invoice.FinalPaid:N0} đ\n" +
+                   $"Khách đưa: {_invoice.CashGiven:N0} đ  •  Tiền thối lại: {_invoice.CashReturn:N0} đ  •  Hình thức: {_invoice.PaymentMethodName}",
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
             ForeColor = UITheme.TextPrimary,
             Dock = DockStyle.Fill

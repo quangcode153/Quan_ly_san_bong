@@ -45,16 +45,25 @@ public class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.ToTable("invoices", t =>
         {
             t.HasCheckConstraint("CK_invoices_total", "[total_amount] >= 0");
+            t.HasCheckConstraint("CK_invoices_supplement", "[supplement_amount] >= 0");
         });
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.InvoiceNo).HasMaxLength(30).IsUnicode(false).IsRequired();
+        builder.Property(x => x.SaleMode).HasMaxLength(30).IsUnicode(false).IsRequired();
+        builder.Property(x => x.CustomerName).HasMaxLength(100);
+        builder.Property(x => x.CustomerPhone).HasMaxLength(20).IsUnicode(false);
+        builder.Property(x => x.PaymentMethod).AsStringEnum();
+        builder.Property(x => x.CourtFee).HasPrecision(12, 0);
+        builder.Property(x => x.SupplementAmount).HasPrecision(12, 0);
+        builder.Property(x => x.SupplementSummary).HasMaxLength(500);
+        builder.Property(x => x.DiscountAmount).HasPrecision(12, 0);
         builder.Property(x => x.TotalAmount).HasPrecision(12, 0);
         builder.Property(x => x.IssuedByName).HasMaxLength(100);
         builder.Property(x => x.PdfPath).HasMaxLength(255).IsUnicode(false);
 
         builder.HasIndex(x => x.InvoiceNo).IsUnique();
-        builder.HasIndex(x => x.BookingId).IsUnique();
+        builder.HasIndex(x => x.BookingId).IsUnique().HasFilter("[booking_id] IS NOT NULL");
 
         builder.HasOne(x => x.Booking)
                .WithOne(b => b.Invoice)

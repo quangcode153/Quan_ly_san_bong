@@ -262,7 +262,7 @@ namespace BTLtruc_quan.WebApi.Migrations
 
                             t.HasCheckConstraint("CK_bookings_percent", "[deposit_percent_snapshot] BETWEEN 0 AND 100");
 
-                            t.HasCheckConstraint("CK_bookings_status", "[status] IN ('Holding','Deposited','CheckedIn','Completed','Cancelled','Expired','NoShow')");
+                            t.HasCheckConstraint("CK_bookings_status", "[status] IN ('Holding','PendingPayment','Deposited','Confirmed','CheckedIn','Completed','Cancelled','Expired','NoShow')");
 
                             t.HasCheckConstraint("CK_bookings_time", "[end_at] > [start_at]");
 
@@ -1902,13 +1902,38 @@ namespace BTLtruc_quan.WebApi.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<long>("BookingId")
+                    b.Property<long?>("BookingId")
                         .HasColumnType("bigint")
                         .HasColumnName("booking_id");
+
+                    b.Property<long>("BranchId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("branch_id");
+
+                    b.Property<decimal>("CourtFee")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("court_fee");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2(0)")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerPhone")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("customer_phone");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("discount_amount");
 
                     b.Property<string>("InvoiceNo")
                         .IsRequired()
@@ -1926,11 +1951,35 @@ namespace BTLtruc_quan.WebApi.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("issued_by_name");
 
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("payment_method");
+
                     b.Property<string>("PdfPath")
                         .HasMaxLength(255)
                         .IsUnicode(false)
                         .HasColumnType("varchar(255)")
                         .HasColumnName("pdf_path");
+
+                    b.Property<string>("SaleMode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("sale_mode");
+
+                    b.Property<decimal>("SupplementAmount")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("supplement_amount");
+
+                    b.Property<string>("SupplementSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("supplement_summary");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(12)
@@ -1946,7 +1995,8 @@ namespace BTLtruc_quan.WebApi.Migrations
 
                     b.HasIndex("BookingId")
                         .IsUnique()
-                        .HasDatabaseName("ix_invoices_booking_id");
+                        .HasDatabaseName("ix_invoices_booking_id")
+                        .HasFilter("[booking_id] IS NOT NULL");
 
                     b.HasIndex("InvoiceNo")
                         .IsUnique()
@@ -1954,6 +2004,8 @@ namespace BTLtruc_quan.WebApi.Migrations
 
                     b.ToTable("invoices", null, t =>
                         {
+                            t.HasCheckConstraint("CK_invoices_supplement", "[supplement_amount] >= 0");
+
                             t.HasCheckConstraint("CK_invoices_total", "[total_amount] >= 0");
                         });
                 });
@@ -1971,6 +2023,10 @@ namespace BTLtruc_quan.WebApi.Migrations
                         .HasPrecision(12)
                         .HasColumnType("decimal(12,0)")
                         .HasColumnName("amount");
+
+                    b.Property<long?>("CounterProductId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counter_product_id");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2(0)")
@@ -2203,6 +2259,87 @@ namespace BTLtruc_quan.WebApi.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.BookingProduct", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("added_at");
+
+                    b.Property<string>("AddedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("added_by_name");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("amount");
+
+                    b.Property<long>("BookingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("booking_id");
+
+                    b.Property<string>("CategorySnapshot")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("category_snapshot");
+
+                    b.Property<long>("CounterProductId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counter_product_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("NameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("name_snapshot");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int")
+                        .HasColumnName("quantity");
+
+                    b.Property<decimal>("UnitPriceSnapshot")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("unit_price_snapshot");
+
+                    b.Property<string>("UnitSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("unit_snapshot");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_booking_products");
+
+                    b.HasIndex("BookingId")
+                        .HasDatabaseName("ix_booking_products_booking_id");
+
+                    b.HasIndex("CounterProductId")
+                        .HasDatabaseName("ix_booking_products_counter_product_id");
+
+                    b.ToTable("booking_products", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_booking_products_qty", "[quantity] > 0 AND [unit_price_snapshot] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.BookingService", b =>
                 {
                     b.Property<long>("Id")
@@ -2276,6 +2413,85 @@ namespace BTLtruc_quan.WebApi.Migrations
                     b.ToTable("booking_services", null, t =>
                         {
                             t.HasCheckConstraint("CK_booking_services_qty", "[quantity] > 0 AND [unit_price_snapshot] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.CounterProduct", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BranchId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(12)
+                        .HasColumnType("decimal(12,0)")
+                        .HasColumnName("price");
+
+                    b.Property<int>("StockQty")
+                        .HasColumnType("int")
+                        .HasColumnName("stock_qty");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("unit");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_counter_products");
+
+                    b.HasIndex("BranchId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_counter_products_branch_id_code")
+                        .HasFilter("[deleted_at] IS NULL");
+
+                    b.ToTable("counter_products", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_counter_products_price", "[price] >= 0");
+
+                            t.HasCheckConstraint("CK_counter_products_stock", "[stock_qty] >= 0");
                         });
                 });
 
@@ -3169,7 +3385,7 @@ namespace BTLtruc_quan.WebApi.Migrations
 
                     b.ToTable("users", null, t =>
                         {
-                            t.HasCheckConstraint("CK_users_branch_role", "([role_id] = 2 AND [branch_id] IS NOT NULL) OR ([role_id] <> 2 AND [branch_id] IS NULL)");
+                            t.HasCheckConstraint("CK_users_branch_role", "([role_id] IN (2, 3) AND [branch_id] IS NOT NULL) OR ([role_id] NOT IN (2, 3) AND [branch_id] IS NULL)");
 
                             t.HasCheckConstraint("CK_users_no_show", "[no_show_count] >= 0");
 
@@ -3779,7 +3995,6 @@ namespace BTLtruc_quan.WebApi.Migrations
                         .WithOne("Invoice")
                         .HasForeignKey("BTLtruc_quan.WebApi.Entities.Payments.Invoice", "BookingId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_invoices_bookings_booking_id");
 
                     b.Navigation("Booking");
@@ -3828,6 +4043,27 @@ namespace BTLtruc_quan.WebApi.Migrations
                     b.Navigation("Branch");
                 });
 
+            modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.BookingProduct", b =>
+                {
+                    b.HasOne("BTLtruc_quan.WebApi.Entities.Bookings.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_products_bookings_booking_id");
+
+                    b.HasOne("BTLtruc_quan.WebApi.Entities.Services.CounterProduct", "CounterProduct")
+                        .WithMany()
+                        .HasForeignKey("CounterProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_booking_products_counter_products_counter_product_id");
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("CounterProduct");
+                });
+
             modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.BookingService", b =>
                 {
                     b.HasOne("BTLtruc_quan.WebApi.Entities.Bookings.Booking", "Booking")
@@ -3847,6 +4083,18 @@ namespace BTLtruc_quan.WebApi.Migrations
                     b.Navigation("Booking");
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.CounterProduct", b =>
+                {
+                    b.HasOne("BTLtruc_quan.WebApi.Entities.Branches.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_products_branches_branch_id");
+
+                    b.Navigation("Branch");
                 });
 
             modelBuilder.Entity("BTLtruc_quan.WebApi.Entities.Services.Equipment", b =>

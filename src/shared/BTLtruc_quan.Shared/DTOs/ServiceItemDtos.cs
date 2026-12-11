@@ -76,8 +76,11 @@ public class InvoiceDto
     
     public decimal CourtFee { get; set; }
     public decimal ServiceFee { get; set; }
+    public decimal SupplementAmount { get; set; }
+    public string? SupplementSummary { get; set; }
+    public string SaleMode { get; set; } = "BookingBill";
     public decimal DiscountAmount { get; set; }
-    public decimal TotalAmount => CourtFee + ServiceFee - DiscountAmount;
+    public decimal TotalAmount => Math.Max(0, CourtFee + ServiceFee + SupplementAmount - DiscountAmount);
     
     public decimal DepositPaid { get; set; }
     public decimal FinalPaid => Math.Max(0, TotalAmount - DepositPaid);
