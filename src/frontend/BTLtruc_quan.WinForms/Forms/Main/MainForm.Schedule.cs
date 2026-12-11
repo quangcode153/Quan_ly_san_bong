@@ -294,6 +294,7 @@ public partial class MainForm : Form
 
         posActionsFlow.Controls.AddRange(new Control[] { btnQuickCheckIn, btnQuickCheckout, btnQuickSwap, btnQuickCancel });
 
+        _pnlSchedulePosActions = posActionsFlow;
         posActionBar.Controls.Add(posActionsFlow);
         posActionBar.Controls.Add(statusFilterFlow);
 
@@ -333,6 +334,12 @@ public partial class MainForm : Form
         // Đấu nối Hook Sự kiện POS (Mục 7.1)
         _courtMatrixGrid.PosActionRequested += (s, e) =>
         {
+            if (IsCustomerRole(UserSession.Role))
+            {
+                MessageBox.Show($"Ca sân này đã có lịch ({e.Cell.BookingCode ?? "Đang giữ chỗ"}). Vui lòng chọn ô Trống (màu xanh) để đặt sân mới!", "Thông báo đặt sân", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             int tab = 0;
             if (string.Equals(e.Cell.VisualStatus, "InUse", StringComparison.OrdinalIgnoreCase)) tab = 1; // Checkout
             else if (string.Equals(e.Cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase)) tab = 0; // Checkin
@@ -380,6 +387,11 @@ public partial class MainForm : Form
 
     public void OpenPosDialog(CourtTimeSlotCellDto? cell = null, CourtGridRowDto? row = null, TimeSlotDto? slot = null, int initialTab = 0)
     {
+        if (IsCustomerRole(UserSession.Role))
+        {
+            MessageBox.Show("Chức năng quầy POS chỉ dành cho Lễ tân / Quản lý.", "Phân quyền", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         var allCourts = _fullMatrixData?.Rows ?? new List<CourtGridRowDto>();
         using var dlg = new PosActionDialog(cell, row, slot, initialTab, allCourts);
         dlg.ShowDialog(this);

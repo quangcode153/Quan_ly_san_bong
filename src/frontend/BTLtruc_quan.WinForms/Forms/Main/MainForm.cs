@@ -68,6 +68,10 @@ public partial class MainForm : Form
     private EmptyStateControl _emptyBookingsState = null!;
     private Label _lblBookingsSummary = null!;
     private List<BookingDto> _allBookingsData = new();
+    private ModernButton? _btnQuickCheckIn;
+    private ModernButton? _btnQuickEmergencySwap;
+    private FlowLayoutPanel? _pnlSchedulePosActions;
+    private ModernButton? _btnBookingsOpenPos;
 
     // Network & Realtime Services
     private CourtRealtimeClient? _courtRealtimeClient;
@@ -696,11 +700,23 @@ public partial class MainForm : Form
         NavigateTo(_currentNavigationIndex);
     }
 
+    public static bool IsCustomerRole(string? role)
+    {
+        return !string.IsNullOrWhiteSpace(role) &&
+               role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool CanUsePosOperations(string? role)
+    {
+        return !IsCustomerRole(role);
+    }
+
     private void ApplyRolePermissions()
     {
         bool isReceptionist = UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) ||
                               UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase);
-        bool isCustomer = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
+        bool isCustomer = IsCustomerRole(UserSession.Role);
+        bool canUsePos = CanUsePosOperations(UserSession.Role);
         bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
         bool canAccessAdmin = IsAdminRole(UserSession.Role);
 
@@ -713,6 +729,11 @@ public partial class MainForm : Form
         {
             _cboGlobalBranchSelector.Visible = isSuperAdmin;
         }
+
+        if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;
+        if (_btnQuickEmergencySwap != null) _btnQuickEmergencySwap.Visible = canUsePos;
+        if (_pnlSchedulePosActions != null) _pnlSchedulePosActions.Visible = canUsePos;
+        if (_btnBookingsOpenPos != null) _btnBookingsOpenPos.Visible = canUsePos;
 
         if (!canAccessAdmin && _currentNavigationIndex == 3)
         {

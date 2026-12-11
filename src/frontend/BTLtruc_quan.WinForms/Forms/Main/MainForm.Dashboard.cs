@@ -212,7 +212,7 @@ public partial class MainForm : Form
             MessageBox.Show("Mời bạn chọn ô khung giờ trên ma trận sân để tạo đơn đặt sân mới!", "Đặt sân nhanh", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
 
-        var btnCheckIn = new ModernButton
+        _btnQuickCheckIn = new ModernButton
         {
             Text = " Check-in nhận sân",
             IconChar = IconChar.UserCheck,
@@ -224,9 +224,9 @@ public partial class MainForm : Form
             Cursor = Cursors.Hand,
             Margin = new Padding(0, 0, DpiHelper.Scale(12, factor), 0)
         };
-        btnCheckIn.Click += (s, e) => OpenPosDialog(initialTab: 0);
+        _btnQuickCheckIn.Click += (s, e) => OpenPosDialog(initialTab: 0);
 
-        var btnEmergencySwap = new ModernButton
+        _btnQuickEmergencySwap = new ModernButton
         {
             Text = " Đổi sân / Đổi ca khẩn",
             IconChar = IconChar.RightLeft,
@@ -238,7 +238,7 @@ public partial class MainForm : Form
             Cursor = Cursors.Hand,
             Margin = new Padding(0, 0, DpiHelper.Scale(12, factor), 0)
         };
-        btnEmergencySwap.Click += (s, e) => OpenPosDialog(initialTab: 2);
+        _btnQuickEmergencySwap.Click += (s, e) => OpenPosDialog(initialTab: 2);
 
         var btnViewFullSchedule = new ModernButton
         {
@@ -253,7 +253,7 @@ public partial class MainForm : Form
         };
         btnViewFullSchedule.Click += (s, e) => NavigateTo(1);
 
-        quickButtonsFlow.Controls.AddRange(new Control[] { btnCreateBooking, btnCheckIn, btnEmergencySwap, btnViewFullSchedule });
+        quickButtonsFlow.Controls.AddRange(new Control[] { btnCreateBooking, _btnQuickCheckIn, _btnQuickEmergencySwap, btnViewFullSchedule });
 
         quickActionsCard.Controls.Add(quickButtonsFlow);
         quickActionsCard.Controls.Add(lblQuickActionTitle);

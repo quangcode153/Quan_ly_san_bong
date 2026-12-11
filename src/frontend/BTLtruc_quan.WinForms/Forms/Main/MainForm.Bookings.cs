@@ -148,6 +148,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
             UseMnemonic = false
         };
+        _btnBookingsOpenPos = btnOpenPos;
         btnOpenPos.Click += (s, e) => OpenPosDialog();
 
         var btnPrintReceipt = new ModernButton

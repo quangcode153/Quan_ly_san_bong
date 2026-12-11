@@ -51,6 +51,54 @@ public class BranchManagementView : UserControl
             Location = new Point(pad, DpiHelper.Scale(12, factor))
         };
 
+        var btnAddCourt = new ModernButton
+        {
+            Text = " Thêm sân mới",
+            IconChar = IconChar.Plus,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
+            HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
+            Size = new Size(DpiHelper.Scale(135, factor), DpiHelper.Scale(34, factor)),
+            Dock = DockStyle.Right,
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand,
+            Visible = Forms.MainForm.IsAdminRole(UserSession.Role)
+        };
+        btnAddCourt.Click += async (_, _) => await PromptCreateCourtAsync();
+
+        var btnUpdatePrice = new ModernButton
+        {
+            Text = " Cập nhật giá",
+            IconChar = IconChar.Tag,
+            IconColor = Color.White,
+            BackgroundColor = UITheme.DarkNavy,
+            HoverColor = UITheme.NavySurface,
+            Size = new Size(DpiHelper.Scale(135, factor), DpiHelper.Scale(34, factor)),
+            Dock = DockStyle.Right,
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand,
+            Visible = Forms.MainForm.IsAdminRole(UserSession.Role)
+        };
+        btnUpdatePrice.Click += async (_, _) => await PromptUpdatePriceAsync();
+
+        var btnUpdateStock = new ModernButton
+        {
+            Text = " Cập nhật tồn kho",
+            IconChar = IconChar.BoxesStacked,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#0D9488"),
+            HoverColor = ColorTranslator.FromHtml("#0F766E"),
+            Size = new Size(DpiHelper.Scale(155, factor), DpiHelper.Scale(34, factor)),
+            Dock = DockStyle.Right,
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand,
+            Visible = Forms.MainForm.IsAdminRole(UserSession.Role)
+        };
+        btnUpdateStock.Click += async (_, _) => await PromptUpdateStockAsync();
+
         var btnToggleMaintenance = new ModernButton
         {
             Text = " Bật / Tắt Bảo Trì Sân",
@@ -103,7 +151,10 @@ public class BranchManagementView : UserControl
             Location = new Point(DpiHelper.Scale(340, factor), DpiHelper.Scale(16, factor))
         };
 
-        topBar.Controls.AddRange(new Control[] { lblTitle, _lblStatus, btnToggleMaintenance, btnReload });
+        topBar.Controls.AddRange(new Control[]
+        {
+            lblTitle, _lblStatus, btnToggleMaintenance, btnUpdateStock, btnUpdatePrice, btnAddCourt, btnReload
+        });
 
         _tabs = new TabControl
         {
@@ -225,5 +276,122 @@ public class BranchManagementView : UserControl
         {
             _dgvServices.Rows.Add(s.Id, s.Name, s.Unit, $"{s.Price:N0}", s.StockQuantity);
         }
+    }
+
+    private async Task PromptCreateCourtAsync()
+    {
+        var name = PromptSimpleInput("Thêm sân mới", "Tên sân (vd: Sân bóng 7C):", "Sân bóng mới");
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var priceStr = PromptSimpleInput("Thêm sân mới", "Giá mặc định / giờ (VNĐ):", "350000");
+        if (!decimal.TryParse(priceStr, out var price) || price <= 0)
+        {
+            MessageBox.Show("Đơn giá không hợp lệ.", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        int branchId = UserSession.BranchId > 0 ? UserSession.BranchId : 1;
+        try
+        {
+            await BranchAdminApiService.CreateCourtAsync(new CreateCourtRequest
+            {
+                BranchId = branchId,
+                Code = $"S-{Random.Shared.Next(100, 999)}",
+                Name = name.Trim(),
+                CourtType = CourtType.Football,
+                DefaultPricePerHour = price
+            }, UserSession.FullName);
+
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã thêm sân '{name.Trim()}' thành công.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể thêm sân: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task PromptUpdatePriceAsync()
+    {
+        int timeSlotId = 1;
+        decimal currentPrice = 350000m;
+        if (_dgvPrices.SelectedRows.Count > 0)
+        {
+            int.TryParse(_dgvPrices.SelectedRows[0].Cells[0].Value?.ToString(), out timeSlotId);
+            var rawPrice = _dgvPrices.SelectedRows[0].Cells[4].Value?.ToString()?.Replace(",", "").Replace(".", "");
+            decimal.TryParse(rawPrice, out currentPrice);
+        }
+
+        var priceStr = PromptSimpleInput("Cập nhật giá ca sân", $"Nhập giá mới cho mã ca #{timeSlotId} (VNĐ):", currentPrice.ToString("0"));
+        if (!decimal.TryParse(priceStr, out var newPrice) || newPrice <= 0) return;
+
+        int branchId = UserSession.BranchId > 0 ? UserSession.BranchId : 1;
+        try
+        {
+            await BranchAdminApiService.SetPriceRuleAsync(new SetCourtPriceRequest
+            {
+                BranchId = branchId,
+                CourtType = CourtType.Football,
+                TimeSlotId = timeSlotId > 0 ? timeSlotId : 1,
+                PricePerHour = newPrice
+            }, UserSession.FullName);
+
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã cập nhật bảng giá #{timeSlotId} thành {newPrice:N0} VNĐ.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể cập nhật giá: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task PromptUpdateStockAsync()
+    {
+        if (_dgvServices.SelectedRows.Count == 0)
+        {
+            MessageBox.Show("Vui lòng chọn một dịch vụ trong tab Kho Dịch vụ.", "Chưa chọn dịch vụ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var row = _dgvServices.SelectedRows[0];
+        if (!int.TryParse(row.Cells[0].Value?.ToString(), out int serviceId)) return;
+        string serviceName = row.Cells[1].Value?.ToString() ?? "Dịch vụ";
+        string currentStock = row.Cells[4].Value?.ToString() ?? "0";
+
+        var stockStr = PromptSimpleInput("Cập nhật tồn kho", $"Số lượng tồn kho mới cho '{serviceName}':", currentStock);
+        if (!int.TryParse(stockStr, out int newStock) || newStock < 0) return;
+
+        try
+        {
+            await BranchAdminApiService.UpdateStockAsync(serviceId, newStock, UserSession.FullName);
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã cập nhật tồn kho '{serviceName}' = {newStock}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể cập nhật tồn kho: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private static string? PromptSimpleInput(string title, string prompt, string defaultValue)
+    {
+        using var form = new Form
+        {
+            Text = title,
+            Width = 380,
+            Height = 165,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+        var lbl = new Label { Left = 16, Top = 14, Width = 330, Text = prompt };
+        var txt = new TextBox { Left = 16, Top = 40, Width = 330, Text = defaultValue };
+        var btnOk = new Button { Text = "Xác nhận", Left = 180, Top = 80, Width = 80, DialogResult = DialogResult.OK };
+        var btnCancel = new Button { Text = "Hủy", Left = 266, Top = 80, Width = 80, DialogResult = DialogResult.Cancel };
+        form.Controls.AddRange(new Control[] { lbl, txt, btnOk, btnCancel });
+        form.AcceptButton = btnOk;
+        form.CancelButton = btnCancel;
+        return form.ShowDialog() == DialogResult.OK ? txt.Text : null;
     }
 }
