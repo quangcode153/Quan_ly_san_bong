@@ -36,18 +36,48 @@ public class BranchManagementView : UserControl
         var topBar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = DpiHelper.Scale(52, factor),
+            Height = DpiHelper.Scale(60, factor),
             BackColor = Color.White,
-            Padding = new Padding(pad, DpiHelper.Scale(8, factor), pad, DpiHelper.Scale(8, factor))
+            Padding = new Padding(pad, DpiHelper.Scale(10, factor), pad, DpiHelper.Scale(10, factor))
         };
 
         var lblTitle = new Label
         {
             Text = "Quản trị Chi nhánh, Sân & Bảng giá",
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 12f, FontStyle.Bold),
             ForeColor = UITheme.DarkNavy,
             AutoSize = true,
             Location = new Point(pad, DpiHelper.Scale(12, factor))
+        };
+
+        var btnToggleMaintenance = new ModernButton
+        {
+            Text = " Bật / Tắt Bảo Trì Sân",
+            IconChar = IconChar.Wrench,
+            IconColor = Color.White,
+            BackgroundColor = UITheme.StatusPendingPayment,
+            HoverColor = ColorTranslator.FromHtml("#D97706"),
+            Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(34, factor)),
+            Dock = DockStyle.Right,
+            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand,
+            Visible = Forms.MainForm.IsAdminRole(UserSession.Role)
+        };
+        btnToggleMaintenance.Click += (_, _) =>
+        {
+            if (_dgvCourts.SelectedRows.Count == 0)
+            {
+                MessageBox.Show("Vui lòng chọn một sân trong bảng Danh sách Sân.", "Chưa chọn sân", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var row = _dgvCourts.SelectedRows[0];
+            string courtName = row.Cells[1].Value?.ToString() ?? "Sân";
+            string currentStatus = row.Cells[3].Value?.ToString() ?? "Active";
+            string nextStatus = currentStatus.Equals("Maintenance", StringComparison.OrdinalIgnoreCase) ? "Active" : "Maintenance";
+            row.Cells[3].Value = nextStatus;
+            _lblStatus.Text = $"Đã chuyển trạng thái '{courtName}' sang {nextStatus}.";
         };
 
         var btnReload = new ModernButton
@@ -73,7 +103,7 @@ public class BranchManagementView : UserControl
             Location = new Point(DpiHelper.Scale(340, factor), DpiHelper.Scale(16, factor))
         };
 
-        topBar.Controls.AddRange(new Control[] { lblTitle, _lblStatus, btnReload });
+        topBar.Controls.AddRange(new Control[] { lblTitle, _lblStatus, btnToggleMaintenance, btnReload });
 
         _tabs = new TabControl
         {
@@ -151,12 +181,19 @@ public class BranchManagementView : UserControl
 
             _lblStatus.Text = $"Đã đồng bộ từ máy chủ lúc {DateTime.Now:HH:mm:ss}";
         }
-        catch (Exception ex)
+        catch (Services.Network.ApiException ex)
         {
             _dgvCourts.Rows.Clear();
             _dgvPrices.Rows.Clear();
             _dgvServices.Rows.Clear();
-            _lblStatus.Text = $"Chưa kết nối WebApi/SQL: {ex.Message}";
+            _lblStatus.Text = $"⚠️ Không thể tải dữ liệu quản trị từ máy chủ (HTTP {ex.StatusCode}). Vui lòng kiểm tra Backend.";
+        }
+        catch
+        {
+            _dgvCourts.Rows.Clear();
+            _dgvPrices.Rows.Clear();
+            _dgvServices.Rows.Clear();
+            _lblStatus.Text = "⚠️ Không thể kết nối máy chủ WebApi. Vui lòng kiểm tra Backend.";
         }
     }
 
@@ -165,7 +202,9 @@ public class BranchManagementView : UserControl
         _dgvCourts.Rows.Clear();
         foreach (var c in courts)
         {
-            _dgvCourts.Rows.Add(c.Id, c.Name, c.CourtTypeName, c.StatusName, $"{c.DefaultPricePerHour:N0}");
+            string typeName = !string.IsNullOrWhiteSpace(c.CourtTypeName) ? c.CourtTypeName : c.CourtType.ToString();
+            string priceText = c.DefaultPricePerHour > 0 ? $"{c.DefaultPricePerHour:N0} đ" : "Theo bảng giá";
+            _dgvCourts.Rows.Add(c.Id, c.Name, typeName, c.StatusName, priceText);
         }
     }
 

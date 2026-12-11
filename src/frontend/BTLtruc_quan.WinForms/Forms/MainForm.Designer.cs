@@ -36,7 +36,7 @@ partial class MainForm
         this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
         this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(248)))), ((int)(((byte)(250)))), ((int)(((byte)(252)))));
         this.ClientSize = new System.Drawing.Size(1366, 820);
-        this.MinimumSize = new System.Drawing.Size(1024, 700);
+        this.MinimumSize = new System.Drawing.Size(420, 580);
         this.Name = "MainForm";
         this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
         this.Text = "SPORTCHAIN VN - Hệ Thống Quản Lý & Đặt Sân Thể Thao Thông Minh";

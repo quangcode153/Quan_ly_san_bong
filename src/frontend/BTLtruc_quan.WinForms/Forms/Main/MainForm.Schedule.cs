@@ -38,6 +38,14 @@ public partial class MainForm : Form
             BackColor = UITheme.LightBackground,
             Padding = new Padding(DpiHelper.Scale(16, factor), DpiHelper.Scale(9, factor), DpiHelper.Scale(16, factor), DpiHelper.Scale(9, factor))
         };
+        filterBar.SizeChanged += (s, e) =>
+        {
+            int maxB = 0;
+            foreach (Control c in filterBar.Controls)
+                if (c.Bottom > maxB) maxB = c.Bottom;
+            int desired = Math.Max(filterHeight, maxB + filterBar.Padding.Bottom);
+            if (filterBar.Height != desired) filterBar.Height = desired;
+        };
         filterBar.Paint += (s, e) =>
         {
             using var borderPen = new Pen(UITheme.BorderColor, 1f);
@@ -378,6 +386,7 @@ public partial class MainForm : Form
         if (dlg.HasDataChanged)
         {
             ApplyCourtMatrixFilter();
+            RefreshDashboardMetrics();
             _ = LoadBookingsDataAsync();
         }
     }

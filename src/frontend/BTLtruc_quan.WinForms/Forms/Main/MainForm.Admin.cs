@@ -7,6 +7,8 @@ public partial class MainForm : Form
 {
     private BranchManagementView? _branchManagementView;
     private AuditLogView? _auditLogView;
+    private TabControl? _adminTabs;
+    private TabPage? _tabAudit;
 
     private void BuildSettingsPage(float factor)
     {
@@ -17,7 +19,7 @@ public partial class MainForm : Form
             Padding = new Padding(DpiHelper.Scale(16, factor))
         };
 
-        var adminTabs = new TabControl
+        _adminTabs = new TabControl
         {
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 10f)
@@ -28,11 +30,26 @@ public partial class MainForm : Form
         tabBranch.Controls.Add(_branchManagementView);
 
         _auditLogView = new AuditLogView();
-        var tabAudit = new TabPage("Nhật ký Audit Log");
-        tabAudit.Controls.Add(_auditLogView);
+        _tabAudit = new TabPage("Nhật ký Audit Log");
+        _tabAudit.Controls.Add(_auditLogView);
 
-        adminTabs.TabPages.AddRange(new[] { tabBranch, tabAudit });
-        _pnlSettingsView.Controls.Add(adminTabs);
+        _adminTabs.TabPages.AddRange(new[] { tabBranch, _tabAudit });
+        _pnlSettingsView.Controls.Add(_adminTabs);
+    }
+
+    private void ApplyAdminRoleVisibility()
+    {
+        if (_adminTabs == null || _tabAudit == null) return;
+
+        bool isSuperAdmin = IsSuperAdminRole(Services.Network.UserSession.Role);
+        if (isSuperAdmin && !_adminTabs.TabPages.Contains(_tabAudit))
+        {
+            _adminTabs.TabPages.Add(_tabAudit);
+        }
+        else if (!isSuperAdmin && _adminTabs.TabPages.Contains(_tabAudit))
+        {
+            _adminTabs.TabPages.Remove(_tabAudit);
+        }
     }
 
     private async Task LoadAdminViewsAsync()
@@ -41,7 +58,7 @@ public partial class MainForm : Form
         {
             await _branchManagementView.LoadDataAsync();
         }
-        if (_auditLogView != null)
+        if (_auditLogView != null && IsSuperAdminRole(Services.Network.UserSession.Role))
         {
             await _auditLogView.LoadLogsAsync();
         }

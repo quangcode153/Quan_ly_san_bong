@@ -231,19 +231,21 @@ public class BranchManagementService : IBranchManagementService
 
     public async Task<List<CourtPriceDto>> GetPriceRulesAsync(int branchId, CancellationToken cancellationToken = default)
     {
-        return await _context.PriceRules
+        var rules = await _context.PriceRules
+            .AsNoTracking()
             .Where(p => p.BranchId == branchId)
             .OrderBy(p => p.CourtTypeId)
-            .Select(p => new CourtPriceDto
-            {
-                Id = (int)p.Id,
-                BranchId = (int)p.BranchId,
-                CourtType = (BTLtruc_quan.Shared.Enums.CourtType)(int)(p.CourtTypeId ?? 1),
-                TimeSlotId = (int)p.SlotType,
-                PricePerHour = p.Price,
-                IsPeakHour = p.SlotType == SlotType.Peak
-            })
             .ToListAsync(cancellationToken);
+
+        return rules.Select(p => new CourtPriceDto
+        {
+            Id = (int)p.Id,
+            BranchId = (int)p.BranchId,
+            CourtType = (BTLtruc_quan.Shared.Enums.CourtType)(int)(p.CourtTypeId ?? 1),
+            TimeSlotId = (int)p.SlotType,
+            PricePerHour = p.Price,
+            IsPeakHour = p.SlotType == SlotType.Peak
+        }).ToList();
     }
 
     public async Task<CourtPriceDto> SetCourtPriceAsync(SetCourtPriceRequest request, string performerName, CancellationToken cancellationToken = default)

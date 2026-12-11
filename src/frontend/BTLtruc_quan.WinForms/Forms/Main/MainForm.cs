@@ -40,6 +40,10 @@ public partial class MainForm : Form
     private ModernButton _btnRefresh = null!;
     private Label _lblUserShift = null!;
     private StatusBadge _badgeShiftStatus = null!;
+    private ComboBox? _cboGlobalBranchSelector;
+    private Panel? _pnlHeaderTitleContainer;
+    private FlowLayoutPanel? _pnlHeaderRightContainer;
+    private bool _isSidebarCompact = false;
 
     // Content Pages
     private Panel _pnlDashboardView = null!;
@@ -81,12 +85,14 @@ public partial class MainForm : Form
     {
         InitializeComponent();
         DoubleBuffered = true;
+        MinimumSize = new Size(DpiHelper.Scale(420, DpiHelper.GetScaleFactor(this)), DpiHelper.Scale(580, DpiHelper.GetScaleFactor(this)));
 
         // Chỉ kích hoạt DevMode nếu chưa có phiên đăng nhập hợp lệ
         if (!UserSession.IsLoggedIn)
         {
             UserSession.EnableDevMode();
         }
+        SyncBranchNameFromId();
         UserSession.OnSessionExpired += HandleSessionExpired;
 
         BuildMainLayout();
@@ -275,7 +281,7 @@ public partial class MainForm : Form
         pnlNavMenu.Controls.AddRange(new Control[] { _btnNavDashboard, _btnNavSchedule, _btnNavBookings, _btnNavSettings });
 
         // 3. FOOTER INFO
-        int footerHeight = DpiHelper.Scale(64, factor);
+        int footerHeight = DpiHelper.Scale(78, factor);
         var pnlSidebarFooter = new Panel
         {
             Dock = DockStyle.Bottom,
@@ -291,7 +297,7 @@ public partial class MainForm : Form
 
         _lblSidebarFooter = new Label
         {
-            Text = "Chi nhánh: Quận 7 - TP.HCM\nSportChain v1.0 • .NET 8 WinForms",
+            Text = $"Chi nhánh: {UserSession.BranchName}\nSportChain v1.0 • .NET 8 WinForms",
             UseMnemonic = false,
             ForeColor = UITheme.TextMuted,
             Font = new Font("Segoe UI", Math.Max(7f, 8f * factor), FontStyle.Regular),
@@ -394,7 +400,40 @@ public partial class MainForm : Form
         };
         _badgeShiftStatus.SetStatus("Available", "Online");
 
-        rightContainer.Controls.AddRange(new Control[] { _btnRefresh, _lblUserShift, _badgeShiftStatus });
+        _cboGlobalBranchSelector = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = DpiHelper.Scale(175, factor),
+            Font = new Font("Segoe UI", Math.Max(8f, 8.5f * factor), FontStyle.Regular),
+            Margin = new Padding(0, DpiHelper.Scale(5, factor), DpiHelper.Scale(8, factor), 0),
+            Visible = false
+        };
+        _cboGlobalBranchSelector.Items.AddRange(new object[]
+        {
+            "Chi nhánh Cầu Giấy (CN1)",
+            "Chi nhánh Quận 7 (CN2)"
+        });
+        _cboGlobalBranchSelector.SelectedIndex = UserSession.BranchId == 2 ? 1 : 0;
+        _cboGlobalBranchSelector.SelectedIndexChanged += async (s, e) =>
+        {
+            if (_cboGlobalBranchSelector.SelectedIndex == 0)
+            {
+                UserSession.BranchId = 1;
+                UserSession.BranchName = "Cụm Sân Thể Thao Cầu Giấy";
+            }
+            else
+            {
+                UserSession.BranchId = 2;
+                UserSession.BranchName = "SportChain - Chi nhánh Quận 7";
+            }
+            UpdateDynamicBranchLabels();
+            await LoadMatrixDataAsync();
+            await LoadBookingsDataAsync();
+            RefreshDashboardMetrics();
+            await LoadAdminViewsAsync();
+        };
+
+        rightContainer.Controls.AddRange(new Control[] { _cboGlobalBranchSelector, _btnRefresh, _lblUserShift, _badgeShiftStatus });
 
         if (UserSession.IsDevMode)
         {
@@ -472,7 +511,7 @@ public partial class MainForm : Form
 
         _lblHeaderSubtitle = new Label
         {
-            Text = "Trang chủ  ›  SportChain Quận 7  ›  Bảng điều khiển trung tâm",
+            Text = $"Trang chủ  ›  {UserSession.BranchName}  ›  Bảng điều khiển trung tâm",
             UseMnemonic = false,
             ForeColor = ColorTranslator.FromHtml("#475569"),
             Font = new Font("Segoe UI", Math.Max(9f, 9.8f * factor), FontStyle.Regular),
@@ -483,10 +522,68 @@ public partial class MainForm : Form
         titleContainer.Controls.Add(_lblHeaderTitle);
         titleContainer.Controls.Add(_lblHeaderSubtitle);
 
+        _pnlHeaderTitleContainer = titleContainer;
+        _pnlHeaderRightContainer = rightContainer;
+
         _pnlHeader.Controls.Add(titleContainer); // Fill
         _pnlHeader.Controls.Add(rightContainer); // Right
         rightContainer.SendToBack();
         titleContainer.BringToFront();
+
+        SizeChanged += (s, e) => UpdateResponsiveShellLayout();
+    }
+
+    private void UpdateResponsiveShellLayout()
+    {
+        if (IsDisposed || Disposing || _pnlSidebar == null || _pnlHeader == null) return;
+        float factor = DpiHelper.GetScaleFactor(this);
+
+        // 1. Sidebar Compact Icon Bar khi màn hình < 960px
+        bool shouldCompact = ClientSize.Width < DpiHelper.Scale(960, factor);
+        if (shouldCompact != _isSidebarCompact)
+        {
+            _isSidebarCompact = shouldCompact;
+            _pnlSidebar.Width = DpiHelper.Scale(shouldCompact ? 64 : 240, factor);
+
+            var navItems = new (ModernButton? Btn, string Text)[]
+            {
+                (_btnNavDashboard, "  Tổng quan & Thống kê"),
+                (_btnNavSchedule, "  Sơ đồ sân trực quan"),
+                (_btnNavBookings, "  Quản lý đặt sân"),
+                (_btnNavSettings, "  Cài đặt & Chi nhánh")
+            };
+            foreach (var (btn, fullText) in navItems)
+            {
+                if (btn == null) continue;
+                btn.Text = shouldCompact ? string.Empty : fullText;
+                btn.Width = DpiHelper.Scale(shouldCompact ? 48 : 216, factor);
+                btn.ImageAlign = shouldCompact ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft;
+            }
+        }
+
+        // 2. Header 1 hàng (>= 1120px) hoặc 2 tầng (< 1120px)
+        if (_pnlHeaderTitleContainer != null && _pnlHeaderRightContainer != null)
+        {
+            bool twoRows = ClientSize.Width < DpiHelper.Scale(1120, factor);
+            if (twoRows)
+            {
+                _pnlHeader.Height = DpiHelper.Scale(108, factor);
+                _pnlHeaderTitleContainer.Dock = DockStyle.Top;
+                _pnlHeaderTitleContainer.Height = DpiHelper.Scale(60, factor);
+                _pnlHeaderRightContainer.Dock = DockStyle.Bottom;
+                _pnlHeaderRightContainer.Height = DpiHelper.Scale(44, factor);
+                _pnlHeaderRightContainer.Padding = new Padding(DpiHelper.Scale(16, factor), DpiHelper.Scale(4, factor), DpiHelper.Scale(16, factor), 0);
+            }
+            else
+            {
+                int headerHeight = DpiHelper.Scale(72, factor);
+                _pnlHeader.Height = headerHeight;
+                _pnlHeaderRightContainer.Dock = DockStyle.Right;
+                _pnlHeaderRightContainer.Padding = new Padding(0, (headerHeight - DpiHelper.Scale(36, factor)) / 2, DpiHelper.Scale(20, factor), 0);
+                _pnlHeaderTitleContainer.Dock = DockStyle.Fill;
+                _pnlHeaderTitleContainer.BringToFront();
+            }
+        }
     }
 
     // =========================================================================
@@ -516,7 +613,7 @@ public partial class MainForm : Form
                 _pnlDashboardView.Visible = true;
                 _pnlDashboardView.BringToFront();
                 _lblHeaderTitle.Text = "📊 TỔNG QUAN & THỐNG KÊ CHI NHÁNH";
-                _lblHeaderSubtitle.Text = "Trang chủ  ›  SportChain Quận 7  ›  Bảng điều khiển trung tâm";
+                _lblHeaderSubtitle.Text = $"Trang chủ  ›  {UserSession.BranchName}  ›  Bảng điều khiển trung tâm";
                 break;
 
             case 1:
@@ -524,7 +621,7 @@ public partial class MainForm : Form
                 _pnlScheduleView.Visible = true;
                 _pnlScheduleView.BringToFront();
                 _lblHeaderTitle.Text = "🏟️ SƠ ĐỒ MA TRẬN SÂN THỂ THAO TRỰC QUAN";
-                _lblHeaderSubtitle.Text = "Sơ đồ sân trực quan  ›  SportChain Quận 7  ›  Lưới phân bổ ca trực quan";
+                _lblHeaderSubtitle.Text = $"Sơ đồ sân trực quan  ›  {UserSession.BranchName}  ›  Lưới phân bổ ca trực quan";
                 break;
 
             case 2:
@@ -532,7 +629,7 @@ public partial class MainForm : Form
                 _pnlBookingsView.Visible = true;
                 _pnlBookingsView.BringToFront();
                 _lblHeaderTitle.Text = "📑 QUẢN LÝ ĐẶT SÂN & HÓA ĐƠN CA TRỰC";
-                _lblHeaderSubtitle.Text = "Quản lý đặt sân  ›  SportChain Quận 7  ›  Hóa đơn & Đặt cọc";
+                _lblHeaderSubtitle.Text = $"Quản lý đặt sân  ›  {UserSession.BranchName}  ›  Hóa đơn & Đặt cọc";
                 _ = LoadBookingsDataAsync();
                 break;
 
@@ -541,7 +638,7 @@ public partial class MainForm : Form
                 _pnlSettingsView.Visible = true;
                 _pnlSettingsView.BringToFront();
                 _lblHeaderTitle.Text = "⚙️ QUẢN TRỊ CHI NHÁNH & AUDIT LOG";
-                _lblHeaderSubtitle.Text = "Quản trị  ›  SportChain  ›  Sân, Bảng giá & Nhật ký hệ thống";
+                _lblHeaderSubtitle.Text = $"Quản trị  ›  {UserSession.BranchName}  ›  Sân, Bảng giá & Nhật ký hệ thống";
                 _ = LoadAdminViewsAsync();
                 break;
         }
@@ -563,12 +660,40 @@ public partial class MainForm : Form
         btn.IconColor = UITheme.TextMuted;
     }
 
+    public static bool IsSuperAdminRole(string? role)
+    {
+        return !string.IsNullOrWhiteSpace(role) && role.Equals("Admin", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsAdminRole(string? role)
     {
         if (string.IsNullOrWhiteSpace(role)) return false;
         return role.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+               role.Equals("BRANCH_MANAGER", StringComparison.OrdinalIgnoreCase) ||
                role.Equals("BranchManager", StringComparison.OrdinalIgnoreCase) ||
                role.Equals("Manager", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SyncBranchNameFromId()
+    {
+        if (UserSession.BranchId <= 1)
+        {
+            UserSession.BranchId = 1;
+            UserSession.BranchName = "Cụm Sân Thể Thao Cầu Giấy";
+        }
+        else if (UserSession.BranchId == 2)
+        {
+            UserSession.BranchName = "SportChain - Chi nhánh Quận 7";
+        }
+    }
+
+    private void UpdateDynamicBranchLabels()
+    {
+        if (_lblSidebarFooter != null)
+        {
+            _lblSidebarFooter.Text = $"Chi nhánh: {UserSession.BranchName}\nSportChain v1.0 • .NET 8 WinForms";
+        }
+        NavigateTo(_currentNavigationIndex);
     }
 
     private void ApplyRolePermissions()
@@ -576,11 +701,17 @@ public partial class MainForm : Form
         bool isReceptionist = UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) ||
                               UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase);
         bool isCustomer = UserSession.Role.Equals("Customer", StringComparison.OrdinalIgnoreCase);
+        bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
         bool canAccessAdmin = IsAdminRole(UserSession.Role);
 
         if (_btnNavSettings != null)
         {
             _btnNavSettings.Visible = canAccessAdmin;
+        }
+
+        if (_cboGlobalBranchSelector != null)
+        {
+            _cboGlobalBranchSelector.Visible = isSuperAdmin;
         }
 
         if (!canAccessAdmin && _currentNavigationIndex == 3)
@@ -592,12 +723,34 @@ public partial class MainForm : Form
         {
             _lblUserShift.AutoEllipsis = true;
             _lblUserShift.MaximumSize = new Size(DpiHelper.Scale(260, DpiHelper.GetScaleFactor(this)), 0);
-            _lblUserShift.Text = isReceptionist
-                ? $"👤 Lễ tân ({UserSession.FullName})"
-                : isCustomer
-                    ? $"🙋 Khách hàng ({UserSession.FullName})"
-                    : $"👑 {UserSession.Role} ({UserSession.FullName})";
+            string fullName = string.IsNullOrWhiteSpace(UserSession.FullName) ? "Nhân viên" : UserSession.FullName.Trim();
+
+            if (isReceptionist)
+            {
+                _lblUserShift.Text = fullName.Contains("Lễ tân", StringComparison.OrdinalIgnoreCase)
+                    ? $"👤 {fullName}"
+                    : $"👤 Lễ tân • {fullName}";
+            }
+            else if (isCustomer)
+            {
+                _lblUserShift.Text = $"🙋 {fullName}";
+            }
+            else if (isSuperAdmin)
+            {
+                _lblUserShift.Text = fullName.Contains("Quản trị", StringComparison.OrdinalIgnoreCase)
+                    ? $"👑 {fullName}"
+                    : $"👑 Admin • {fullName}";
+            }
+            else
+            {
+                _lblUserShift.Text = fullName.Contains("Quản lý", StringComparison.OrdinalIgnoreCase)
+                    ? $"👑 {fullName}"
+                    : $"👑 Quản lý • {fullName}";
+            }
         }
+
+        ApplyDashboardRoleLayout();
+        ApplyAdminRoleVisibility();
     }
 
 }
