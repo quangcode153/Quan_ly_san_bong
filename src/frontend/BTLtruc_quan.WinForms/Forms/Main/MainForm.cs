@@ -28,9 +28,11 @@ public partial class MainForm : Form
 
     // Sidebar Items
     private Panel _pnlBrand = null!;
+    private Panel _pnlNavMenu = null!;
     private ModernButton _btnNavDashboard = null!;
     private ModernButton _btnNavSchedule = null!;
     private ModernButton _btnNavBookings = null!;
+    private ModernButton _btnNavShop = null!;
     private ModernButton _btnNavSettings = null!;
     private Label _lblSidebarFooter = null!;
 
@@ -71,7 +73,11 @@ public partial class MainForm : Form
     private ModernButton? _btnQuickCheckIn;
     private ModernButton? _btnQuickEmergencySwap;
     private FlowLayoutPanel? _pnlSchedulePosActions;
+    private FlowLayoutPanel? _pnlScheduleCustomerActions;
     private ModernButton? _btnBookingsOpenPos;
+    private ModernButton? _btnBookingsPrintReceipt;
+    private ModernButton? _btnCustomerViewQr;
+    private ModernButton? _btnCustomerBuyGear;
 
     // Network & Realtime Services
     private CourtRealtimeClient? _courtRealtimeClient;
@@ -253,7 +259,7 @@ public partial class MainForm : Form
         _pnlBrand.Controls.AddRange(new Control[] { brandIcon, lblBrandTitle, lblBrandSubtitle });
 
         // 2. MENU BUTTONS CONTAINER
-        var pnlNavMenu = new Panel
+        _pnlNavMenu = new Panel
         {
             Dock = DockStyle.Fill,
             BackColor = UITheme.DarkNavy,
@@ -262,7 +268,6 @@ public partial class MainForm : Form
         };
 
         int btnHeight = DpiHelper.Scale(46, factor);
-        int btnSpacing = DpiHelper.Scale(6, factor);
 
         _btnNavDashboard = CreateNavButton("  Tổng quan & Thống kê", IconChar.ChartPie, factor, btnHeight);
         _btnNavDashboard.Click += (s, e) => NavigateTo(0);
@@ -273,16 +278,14 @@ public partial class MainForm : Form
         _btnNavBookings = CreateNavButton("  Quản lý đặt sân", IconChar.Receipt, factor, btnHeight);
         _btnNavBookings.Click += (s, e) => NavigateTo(2);
 
+        _btnNavShop = CreateNavButton("  Mua đồ & Dụng cụ", IconChar.BagShopping, factor, btnHeight);
+        _btnNavShop.Click += (s, e) => OpenCounterSaleDialog();
+
         _btnNavSettings = CreateNavButton("  Cài đặt & Chi nhánh", IconChar.Gear, factor, btnHeight);
         _btnNavSettings.Click += (s, e) => NavigateTo(3);
 
-        // Xếp các nút từ trên xuống dưới
-        _btnNavSettings.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 3 * (btnHeight + btnSpacing));
-        _btnNavBookings.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 2 * (btnHeight + btnSpacing));
-        _btnNavSchedule.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor) + 1 * (btnHeight + btnSpacing));
-        _btnNavDashboard.Location = new Point(DpiHelper.Scale(12, factor), DpiHelper.Scale(14, factor));
-
-        pnlNavMenu.Controls.AddRange(new Control[] { _btnNavDashboard, _btnNavSchedule, _btnNavBookings, _btnNavSettings });
+        _pnlNavMenu.Controls.AddRange(new Control[] { _btnNavDashboard, _btnNavSchedule, _btnNavBookings, _btnNavShop, _btnNavSettings });
+        LayoutSidebarButtons(factor);
 
         // 3. FOOTER INFO
         int footerHeight = DpiHelper.Scale(78, factor);
@@ -310,13 +313,30 @@ public partial class MainForm : Form
         };
         pnlSidebarFooter.Controls.Add(_lblSidebarFooter);
 
-        _pnlSidebar.Controls.Add(pnlNavMenu);
+        _pnlSidebar.Controls.Add(_pnlNavMenu);
         _pnlSidebar.Controls.Add(pnlSidebarFooter);
         _pnlSidebar.Controls.Add(_pnlBrand);
 
         _pnlBrand.SendToBack();
         pnlSidebarFooter.SendToBack();
-        pnlNavMenu.BringToFront();
+        _pnlNavMenu.BringToFront();
+    }
+
+    private void LayoutSidebarButtons(float factor)
+    {
+        if (_pnlNavMenu == null) return;
+        int x = DpiHelper.Scale(12, factor);
+        int y = DpiHelper.Scale(14, factor);
+        int btnHeight = DpiHelper.Scale(46, factor);
+        int btnSpacing = DpiHelper.Scale(6, factor);
+
+        var ordered = new ModernButton?[] { _btnNavDashboard, _btnNavSchedule, _btnNavBookings, _btnNavShop, _btnNavSettings };
+        foreach (var btn in ordered)
+        {
+            if (btn == null || !btn.Visible) continue;
+            btn.Location = new Point(x, y);
+            y += btnHeight + btnSpacing;
+        }
     }
 
     private ModernButton CreateNavButton(string text, IconChar icon, float factor, int height)
@@ -493,24 +513,12 @@ public partial class MainForm : Form
         };
         rightContainer.Controls.Add(btnLogout);
 
-        // Bên Trái: Tiêu đề trang & Breadcrumb
+        // Bên Trái: Tiêu đề trang & Breadcrumb (dùng Padding + AutoEllipsis để không đè lên rightContainer)
         var titleContainer = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.Transparent
-        };
-
-        _lblHeaderTitle = new Label
-        {
-            Text = "📊 TỔNG QUAN & THỐNG KÊ CHI NHÁNH",
-            UseMnemonic = false,
-            ForeColor = UITheme.TextPrimary,
-            Font = new Font("Segoe UI", Math.Max(12f, 13.5f * factor), FontStyle.Bold),
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(12, factor)),
-            Size = new Size(DpiHelper.Scale(480, factor), DpiHelper.Scale(28, factor)),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            AutoSize = false,
-            AutoEllipsis = true
+            BackColor = Color.Transparent,
+            Padding = new Padding(DpiHelper.Scale(20, factor), DpiHelper.Scale(10, factor), DpiHelper.Scale(12, factor), DpiHelper.Scale(6, factor))
         };
 
         _lblHeaderSubtitle = new Label
@@ -518,13 +526,27 @@ public partial class MainForm : Form
             Text = $"Trang chủ  ›  {UserSession.BranchName}  ›  Bảng điều khiển trung tâm",
             UseMnemonic = false,
             ForeColor = ColorTranslator.FromHtml("#475569"),
-            Font = new Font("Segoe UI", Math.Max(9f, 9.8f * factor), FontStyle.Regular),
-            Location = new Point(DpiHelper.Scale(20, factor), DpiHelper.Scale(42, factor)),
-            AutoSize = true
+            Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(22, factor),
+            AutoSize = false,
+            AutoEllipsis = true
         };
 
-        titleContainer.Controls.Add(_lblHeaderTitle);
+        _lblHeaderTitle = new Label
+        {
+            Text = "📊 TỔNG QUAN & THỐNG KÊ CHI NHÁNH",
+            UseMnemonic = false,
+            ForeColor = UITheme.TextPrimary,
+            Font = new Font("Segoe UI", Math.Max(11.5f, 13f * factor), FontStyle.Bold),
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(28, factor),
+            AutoSize = false,
+            AutoEllipsis = true
+        };
+
         titleContainer.Controls.Add(_lblHeaderSubtitle);
+        titleContainer.Controls.Add(_lblHeaderTitle);
 
         _pnlHeaderTitleContainer = titleContainer;
         _pnlHeaderRightContainer = rightContainer;
@@ -552,8 +574,9 @@ public partial class MainForm : Form
             var navItems = new (ModernButton? Btn, string Text)[]
             {
                 (_btnNavDashboard, "  Tổng quan & Thống kê"),
-                (_btnNavSchedule, "  Sơ đồ sân trực quan"),
-                (_btnNavBookings, "  Quản lý đặt sân"),
+                (_btnNavSchedule, IsCustomerRole(UserSession.Role) ? "  Đặt sân trực tuyến" : "  Sơ đồ sân trực quan"),
+                (_btnNavBookings, IsCustomerRole(UserSession.Role) ? "  Lịch sử đặt sân" : "  Quản lý đặt sân"),
+                (_btnNavShop, "  Mua đồ & Dụng cụ"),
                 (_btnNavSettings, "  Cài đặt & Chi nhánh")
             };
             foreach (var (btn, fullText) in navItems)
@@ -565,10 +588,10 @@ public partial class MainForm : Form
             }
         }
 
-        // 2. Header 1 hàng (>= 1120px) hoặc 2 tầng (< 1120px)
+        // 2. Header 1 hàng (>= 1240px) hoặc 2 tầng (< 1240px)
         if (_pnlHeaderTitleContainer != null && _pnlHeaderRightContainer != null)
         {
-            bool twoRows = ClientSize.Width < DpiHelper.Scale(1120, factor);
+            bool twoRows = ClientSize.Width < DpiHelper.Scale(1240, factor);
             if (twoRows)
             {
                 _pnlHeader.Height = DpiHelper.Scale(108, factor);
@@ -602,6 +625,7 @@ public partial class MainForm : Form
         ResetNavButton(_btnNavDashboard, IconChar.ChartPie);
         ResetNavButton(_btnNavSchedule, IconChar.CalendarDays);
         ResetNavButton(_btnNavBookings, IconChar.Receipt);
+        ResetNavButton(_btnNavShop, IconChar.BagShopping);
         ResetNavButton(_btnNavSettings, IconChar.Gear);
 
         // Ẩn tất cả các view
@@ -610,9 +634,16 @@ public partial class MainForm : Form
         _pnlBookingsView.Visible = false;
         _pnlSettingsView.Visible = false;
 
+        bool isCustomer = IsCustomerRole(UserSession.Role);
+
         switch (index)
         {
             case 0:
+                if (isCustomer)
+                {
+                    NavigateTo(1);
+                    return;
+                }
                 SetActiveNavButton(_btnNavDashboard);
                 _pnlDashboardView.Visible = true;
                 _pnlDashboardView.BringToFront();
@@ -624,16 +655,20 @@ public partial class MainForm : Form
                 SetActiveNavButton(_btnNavSchedule);
                 _pnlScheduleView.Visible = true;
                 _pnlScheduleView.BringToFront();
-                _lblHeaderTitle.Text = "🏟️ SƠ ĐỒ MA TRẬN SÂN THỂ THAO TRỰC QUAN";
-                _lblHeaderSubtitle.Text = $"Sơ đồ sân trực quan  ›  {UserSession.BranchName}  ›  Lưới phân bổ ca trực quan";
+                _lblHeaderTitle.Text = isCustomer ? "🏟️ ĐẶT SÂN THỂ THAO TRỰC TUYẾN" : "🏟️ SƠ ĐỒ MA TRẬN SÂN THỂ THAO TRỰC QUAN";
+                _lblHeaderSubtitle.Text = isCustomer
+                    ? $"Đặt sân  ›  {UserSession.BranchName}  ›  Chọn ô trống (màu xanh) để đặt lịch"
+                    : $"Sơ đồ sân trực quan  ›  {UserSession.BranchName}  ›  Lưới phân bổ ca trực quan";
                 break;
 
             case 2:
                 SetActiveNavButton(_btnNavBookings);
                 _pnlBookingsView.Visible = true;
                 _pnlBookingsView.BringToFront();
-                _lblHeaderTitle.Text = "📑 QUẢN LÝ ĐẶT SÂN & HÓA ĐƠN CA TRỰC";
-                _lblHeaderSubtitle.Text = $"Quản lý đặt sân  ›  {UserSession.BranchName}  ›  Hóa đơn & Đặt cọc";
+                _lblHeaderTitle.Text = isCustomer ? "📜 LỊCH SỬ ĐẶT SÂN CỦA BẠN" : "📑 QUẢN LÝ ĐẶT SÂN & HÓA ĐƠN CA TRỰC";
+                _lblHeaderSubtitle.Text = isCustomer
+                    ? $"Lịch sử  ›  {UserSession.BranchName}  ›  Theo dõi đơn đặt, vé QR & thanh toán"
+                    : $"Quản lý đặt sân  ›  {UserSession.BranchName}  ›  Hóa đơn & Đặt cọc";
                 _ = LoadBookingsDataAsync();
                 break;
 
@@ -720,10 +755,27 @@ public partial class MainForm : Form
         bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
         bool canAccessAdmin = IsAdminRole(UserSession.Role);
 
+        if (_btnNavDashboard != null)
+        {
+            _btnNavDashboard.Visible = !isCustomer;
+        }
+        if (_btnNavSchedule != null && !_isSidebarCompact)
+        {
+            _btnNavSchedule.Text = isCustomer ? "  Đặt sân trực tuyến" : "  Sơ đồ sân trực quan";
+        }
+        if (_btnNavBookings != null && !_isSidebarCompact)
+        {
+            _btnNavBookings.Text = isCustomer ? "  Lịch sử đặt sân" : "  Quản lý đặt sân";
+        }
+        if (_btnNavShop != null)
+        {
+            _btnNavShop.Visible = isCustomer || canUsePos;
+        }
         if (_btnNavSettings != null)
         {
             _btnNavSettings.Visible = canAccessAdmin;
         }
+        LayoutSidebarButtons(DpiHelper.GetScaleFactor(this));
 
         if (_cboGlobalBranchSelector != null)
         {
@@ -733,11 +785,19 @@ public partial class MainForm : Form
         if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;
         if (_btnQuickEmergencySwap != null) _btnQuickEmergencySwap.Visible = canUsePos;
         if (_pnlSchedulePosActions != null) _pnlSchedulePosActions.Visible = canUsePos;
+        if (_pnlScheduleCustomerActions != null) _pnlScheduleCustomerActions.Visible = isCustomer;
         if (_btnBookingsOpenPos != null) _btnBookingsOpenPos.Visible = canUsePos;
+        if (_btnBookingsPrintReceipt != null) _btnBookingsPrintReceipt.Visible = canUsePos;
+        if (_btnCustomerViewQr != null) _btnCustomerViewQr.Visible = isCustomer;
+        if (_btnCustomerBuyGear != null) _btnCustomerBuyGear.Visible = isCustomer;
 
-        if (!canAccessAdmin && _currentNavigationIndex == 3)
+        if (isCustomer && _currentNavigationIndex == 0)
         {
-            NavigateTo(0);
+            NavigateTo(1);
+        }
+        else if (!canAccessAdmin && _currentNavigationIndex == 3)
+        {
+            NavigateTo(isCustomer ? 1 : 0);
         }
 
         if (_lblUserShift != null)

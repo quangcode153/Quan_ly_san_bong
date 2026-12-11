@@ -63,6 +63,7 @@ public class CounterSaleDialog : Form
 
     public CounterSaleDialog(List<CourtGridRowDto>? allCourts = null, CourtTimeSlotCellDto? preselectCell = null)
     {
+        bool isCustomer = MainForm.IsCustomerRole(UserSession.Role);
         if (allCourts != null)
         {
             foreach (var row in allCourts)
@@ -74,6 +75,12 @@ public class CounterSaleDialog : Form
                         string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase))
                     {
+                        if (isCustomer)
+                        {
+                            bool isMine = !string.IsNullOrWhiteSpace(UserSession.FullName) &&
+                                          string.Equals(cell.CustomerName?.Trim(), UserSession.FullName.Trim(), StringComparison.OrdinalIgnoreCase);
+                            if (!isMine) continue;
+                        }
                         _activeBookings.Add((row, cell));
                     }
                 }
@@ -81,6 +88,13 @@ public class CounterSaleDialog : Form
         }
 
         InitializeComponent();
+        if (isCustomer)
+        {
+            Text = "SPORTCHAIN - ĐẶT MUA ĐỒ UỐNG & DỤNG CỤ THỂ THAO";
+            _btnModeDirect.Text = "⚡ Đặt mua trực tiếp (Nhận tại quầy)";
+            _btnModeBill.Text = "🧾 Gộp vào đơn đặt sân của tôi";
+            _txtCustomerName.Text = UserSession.FullName;
+        }
         LoadFallbackProducts();
         PopulateBookingDropdown(preselectCell);
         ApplyModeUI();

@@ -165,9 +165,47 @@ public partial class MainForm : Form
             Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
             UseMnemonic = false
         };
+        _btnBookingsPrintReceipt = btnPrintReceipt;
         btnPrintReceipt.Click += (s, e) => ShowSelectedInvoicePreview();
 
-        rightActionFlow.Controls.AddRange(new Control[] { btnOpenPos, btnPrintReceipt });
+        var btnCustomerViewQr = new ModernButton
+        {
+            Text = "🎫 Xem Vé QR",
+            IconChar = IconChar.Qrcode,
+            IconSize = 16,
+            BackgroundColor = UITheme.Primary,
+            HoverColor = UITheme.PrimaryDark,
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(140, factor), DpiHelper.Scale(36, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            UseMnemonic = false,
+            Visible = false
+        };
+        _btnCustomerViewQr = btnCustomerViewQr;
+        btnCustomerViewQr.Click += (s, e) => ShowSelectedCustomerQrTicket();
+
+        var btnCustomerBuyGear = new ModernButton
+        {
+            Text = "🛒 Đặt Thêm Đồ",
+            IconChar = IconChar.BagShopping,
+            IconSize = 16,
+            BackgroundColor = UITheme.NavySurface,
+            HoverColor = UITheme.DarkNavy,
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(150, factor), DpiHelper.Scale(36, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            UseMnemonic = false,
+            Visible = false
+        };
+        _btnCustomerBuyGear = btnCustomerBuyGear;
+        btnCustomerBuyGear.Click += (s, e) => OpenCounterSaleDialog();
+
+        rightActionFlow.Controls.AddRange(new Control[] { btnOpenPos, btnPrintReceipt, btnCustomerViewQr, btnCustomerBuyGear });
 
         filterBar.Controls.Add(rightActionFlow);
         filterBar.Controls.Add(leftFilterFlow);
@@ -326,13 +364,21 @@ public partial class MainForm : Form
         string query = _txtSearchBookings?.Text.Trim().ToLowerInvariant() ?? "";
         int statusIdx = _cboBookingStatusFilter?.SelectedIndex ?? 0;
 
+        bool isCustomer = IsCustomerRole(UserSession.Role);
         var filtered = _allBookingsData.Where(b =>
         {
+            if (isCustomer)
+            {
+                bool isMine = (UserSession.UserId.HasValue && UserSession.UserId.Value > 0 && b.CustomerId == UserSession.UserId.Value) ||
+                              (!string.IsNullOrWhiteSpace(UserSession.FullName) && string.Equals(b.CustomerName?.Trim(), UserSession.FullName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (!isMine) return false;
+            }
+
             bool matchQuery = string.IsNullOrWhiteSpace(query) ||
-                              b.BookingCode.ToLowerInvariant().Contains(query) ||
-                              b.CustomerName.ToLowerInvariant().Contains(query) ||
-                              b.CustomerPhone.ToLowerInvariant().Contains(query) ||
-                              b.Details.Any(d => d.CourtName.ToLowerInvariant().Contains(query));
+                              (b.BookingCode ?? string.Empty).ToLowerInvariant().Contains(query) ||
+                              (b.CustomerName ?? string.Empty).ToLowerInvariant().Contains(query) ||
+                              (b.CustomerPhone ?? string.Empty).ToLowerInvariant().Contains(query) ||
+                              b.Details.Any(d => (d.CourtName ?? string.Empty).ToLowerInvariant().Contains(query));
 
             if (!matchQuery) return false;
 
@@ -385,11 +431,34 @@ public partial class MainForm : Form
 
         decimal totalRevenue = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.TotalAmount);
         decimal depositCollected = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.DepositAmount);
-        int expiredHoldingCount = filtered.Count(b => b.BookingStatus == BookingStatus.Holding && (DateTime.Now - b.CreatedAt).TotalMinutes > 15);
-        string antiSpamWarning = expiredHoldingCount > 0
-            ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
-            : string.Empty;
-        _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
+        if (isCustomer)
+        {
+            _lblBookingsSummary.Text = $"📜 Lịch sử của bạn: {filtered.Count} đơn đặt  •  Tổng giá trị: {totalRevenue:N0} VNĐ  •  Đã cọc: {depositCollected:N0} VNĐ";
+        }
+        else
+        {
+            int expiredHoldingCount = filtered.Count(b => b.BookingStatus == BookingStatus.Holding && (DateTime.Now - b.CreatedAt).TotalMinutes > 15);
+            string antiSpamWarning = expiredHoldingCount > 0
+                ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
+                : string.Empty;
+            _lblBookingsSummary.Text = $"📊 Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
+        }
+    }
+
+    private void ShowSelectedCustomerQrTicket()
+    {
+        BookingDto? selectedBooking = null;
+        if (_dgvBookings.SelectedRows.Count > 0)
+        {
+            selectedBooking = _dgvBookings.SelectedRows[0].Tag as BookingDto;
+        }
+        if (selectedBooking == null)
+        {
+            MessageBox.Show("Vui lòng chọn một đơn đặt sân trong lịch sử để xem vé QR.", "Chưa chọn đơn", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        using var qrDialog = new TicketQrDialog(selectedBooking);
+        qrDialog.ShowDialog(this);
     }
 
     private void ShowSelectedInvoicePreview()

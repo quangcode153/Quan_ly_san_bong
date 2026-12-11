@@ -115,13 +115,13 @@ public partial class MainForm : Form
         _cboCourtTypeFilter.SelectedIndex = 0;
         _cboCourtTypeFilter.SelectedIndexChanged += (s, e) => ApplyCourtMatrixFilter();
 
-        // Thanh tìm kiếm nhanh
+        // Thanh tìm kiếm nhanh (rút gọn width để không đè lên legendFlow ở màn hình 1280px)
         _txtSearchCourt = new SearchTextBox
         {
-            PlaceholderText = "Tìm theo tên sân, mã đơn, khách hàng...",
-            Size = new Size(DpiHelper.Scale(280, factor), DpiHelper.Scale(34, factor)),
-            MinimumSize = new Size(DpiHelper.Scale(240, factor), DpiHelper.Scale(34, factor)),
-            Margin = new Padding(0, 0, DpiHelper.Scale(16, factor), 0)
+            PlaceholderText = "Tìm tên sân, mã đơn...",
+            Size = new Size(DpiHelper.Scale(185, factor), DpiHelper.Scale(34, factor)),
+            MinimumSize = new Size(DpiHelper.Scale(160, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(10, factor), 0)
         };
         _txtSearchCourt.SearchSubmitted += (s, query) => ApplyCourtMatrixFilter();
 
@@ -139,11 +139,11 @@ public partial class MainForm : Form
             Padding = new Padding(0, DpiHelper.Scale(5, factor), 0, 0)
         };
 
-        var lg1 = new StatusBadge { Size = new Size(DpiHelper.Scale(78, factor), DpiHelper.Scale(24, factor)), ShowDot = true }; lg1.SetStatus("Available", "Trống");
-        var lg2 = new StatusBadge { Size = new Size(DpiHelper.Scale(88, factor), DpiHelper.Scale(24, factor)), ShowDot = true }; lg2.SetStatus("PendingPayment", "Chờ cọc");
-        var lg3 = new StatusBadge { Size = new Size(DpiHelper.Scale(88, factor), DpiHelper.Scale(24, factor)), ShowDot = true }; lg3.SetStatus("Confirmed", "Đã cọc");
-        var lg4 = new StatusBadge { Size = new Size(DpiHelper.Scale(96, factor), DpiHelper.Scale(24, factor)), ShowDot = true }; lg4.SetStatus("InUse", "Đang đá");
-        var lg5 = new StatusBadge { Size = new Size(DpiHelper.Scale(85, factor), DpiHelper.Scale(24, factor)), ShowDot = true }; lg5.SetStatus("Maintenance", "Bảo trì");
+        var lg1 = new StatusBadge { Size = new Size(DpiHelper.Scale(68, factor), DpiHelper.Scale(24, factor)), ShowDot = true, Margin = new Padding(0, 0, 4, 0) }; lg1.SetStatus("Available", "Trống");
+        var lg2 = new StatusBadge { Size = new Size(DpiHelper.Scale(78, factor), DpiHelper.Scale(24, factor)), ShowDot = true, Margin = new Padding(0, 0, 4, 0) }; lg2.SetStatus("PendingPayment", "Chờ cọc");
+        var lg3 = new StatusBadge { Size = new Size(DpiHelper.Scale(75, factor), DpiHelper.Scale(24, factor)), ShowDot = true, Margin = new Padding(0, 0, 4, 0) }; lg3.SetStatus("Confirmed", "Đã cọc");
+        var lg4 = new StatusBadge { Size = new Size(DpiHelper.Scale(82, factor), DpiHelper.Scale(24, factor)), ShowDot = true, Margin = new Padding(0, 0, 4, 0) }; lg4.SetStatus("InUse", "Đang đá");
+        var lg5 = new StatusBadge { Size = new Size(DpiHelper.Scale(74, factor), DpiHelper.Scale(24, factor)), ShowDot = true, Margin = new Padding(0) }; lg5.SetStatus("Maintenance", "Bảo trì");
 
         legendFlow.Controls.AddRange(new Control[] { lg1, lg2, lg3, lg4, lg5 });
 
@@ -175,12 +175,12 @@ public partial class MainForm : Form
             BackColor = Color.Transparent
         };
 
-        ModernButton CreateQuickFilterBtn(string text, string filterKey, Color activeBg)
+        ModernButton CreateQuickFilterBtn(string text, string filterKey, Color activeBg, int widthDp)
         {
             var btn = new ModernButton
             {
                 Text = text,
-                Size = new Size(DpiHelper.Scale(105, factor), DpiHelper.Scale(32, factor)),
+                Size = new Size(DpiHelper.Scale(widthDp, factor), DpiHelper.Scale(32, factor)),
                 CornerRadius = 6,
                 BackgroundColor = (_quickStatusFilter == filterKey) ? activeBg : UITheme.LightBackground,
                 ForeColor = (_quickStatusFilter == filterKey) ? Color.White : UITheme.TextPrimary,
@@ -207,11 +207,11 @@ public partial class MainForm : Form
             return btn;
         }
 
-        var btnFAll = CreateQuickFilterBtn("Tất cả", "All", UITheme.DarkNavy);
-        var btnFAvail = CreateQuickFilterBtn("🟢 Trống", "Available", UITheme.StatusAvailable);
-        var btnFConfirmed = CreateQuickFilterBtn("🟠 Sắp check-in", "Confirmed", UITheme.StatusConfirmed);
-        var btnFInUse = CreateQuickFilterBtn("🔴 Đang đá", "InUse", UITheme.StatusInUse);
-        var btnFPending = CreateQuickFilterBtn("🟡 Chờ cọc", "PendingPayment", UITheme.StatusPendingPayment);
+        var btnFAll = CreateQuickFilterBtn("Tất cả", "All", UITheme.DarkNavy, 88);
+        var btnFAvail = CreateQuickFilterBtn("🟢 Trống", "Available", UITheme.StatusAvailable, 98);
+        var btnFConfirmed = CreateQuickFilterBtn("🟠 Sắp check-in", "Confirmed", UITheme.StatusConfirmed, 134);
+        var btnFInUse = CreateQuickFilterBtn("🔴 Đang đá", "InUse", UITheme.StatusInUse, 112);
+        var btnFPending = CreateQuickFilterBtn("🟡 Chờ cọc", "PendingPayment", UITheme.StatusPendingPayment, 108);
 
         statusFilterFlow.Controls.AddRange(new Control[] { btnFAll, btnFAvail, btnFConfirmed, btnFInUse, btnFPending });
 
@@ -312,6 +312,36 @@ public partial class MainForm : Form
         posActionsFlow.Controls.AddRange(new Control[] { btnQuickCheckIn, btnQuickCheckout, btnQuickSwap, btnQuickCancel, btnCounterSale });
 
         _pnlSchedulePosActions = posActionsFlow;
+
+        // Thanh hành động dành riêng cho Khách hàng (Mua đồ & Dụng cụ trên App / tại quầy)
+        var customerActionsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            Visible = false
+        };
+        var btnCustShop = new ModernButton
+        {
+            Text = "🛒 Mua Đồ & Dụng Cụ",
+            IconChar = IconChar.BagShopping,
+            IconSize = 14,
+            BackgroundColor = UITheme.PrimaryDark,
+            HoverColor = ColorTranslator.FromHtml("#047857"),
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(32, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.8f * factor), FontStyle.Bold),
+            UseMnemonic = false
+        };
+        btnCustShop.Click += (s, e) => OpenCounterSaleDialog();
+        customerActionsFlow.Controls.Add(btnCustShop);
+        _pnlScheduleCustomerActions = customerActionsFlow;
+
+        posActionBar.Controls.Add(customerActionsFlow);
         posActionBar.Controls.Add(posActionsFlow);
         posActionBar.Controls.Add(statusFilterFlow);
 
@@ -422,11 +452,6 @@ public partial class MainForm : Form
 
     public void OpenCounterSaleDialog(CourtTimeSlotCellDto? preselectCell = null)
     {
-        if (IsCustomerRole(UserSession.Role))
-        {
-            MessageBox.Show("Chức năng bán hàng quầy POS chỉ dành cho Nhân viên / Quản lý.", "Phân quyền", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
         var allCourts = _fullMatrixData?.Rows ?? new List<CourtGridRowDto>();
         using var dlg = new CounterSaleDialog(allCourts, preselectCell);
         dlg.ShowDialog(this);
