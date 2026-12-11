@@ -381,5 +381,87 @@ public static class DbInitializer
             );
             await context.SaveChangesAsync();
         }
+
+        // 12. Seed Chi nhánh 2 (SportChain - Chi nhánh Quận 7) idempotent cho toàn đội
+        var branchQ7 = await context.Branches.FirstOrDefaultAsync(b => b.Name.Contains("Quận 7"));
+        if (branchQ7 == null)
+        {
+            branchQ7 = new Branch
+            {
+                OwnerUserId = adminUser.Id,
+                Name = "SportChain - Chi nhánh Quận 7",
+                Address = "128 Nguyễn Thị Thập, Phường Tân Phú, Quận 7",
+                District = "Quận 7",
+                City = "TP. Hồ Chí Minh",
+                Phone = "02837759999",
+                Description = "Cụm sân thể thao phức hợp Quận 7 (Bóng đá mini, Pickleball, Cầu lông)",
+                Latitude = 10.7385m,
+                Longitude = 106.7182m,
+                OpenTime = new TimeOnly(6, 0),
+                CloseTime = new TimeOnly(23, 0),
+                Status = BranchStatus.Active
+            };
+            await context.Branches.AddAsync(branchQ7);
+            await context.SaveChangesAsync();
+        }
+
+        if (!await context.TimeSlots.AnyAsync(t => t.BranchId == branchQ7.Id))
+        {
+            var cn1Slots = await context.TimeSlots.AsNoTracking().Where(t => t.BranchId == branch.Id).ToListAsync();
+            var q7Slots = cn1Slots.Select(s => new TimeSlot
+            {
+                BranchId = branchQ7.Id,
+                SlotIndex = s.SlotIndex,
+                StartTime = s.StartTime,
+                EndTime = s.EndTime,
+                SlotType = s.SlotType,
+                IsActive = s.IsActive
+            }).ToList();
+            await context.TimeSlots.AddRangeAsync(q7Slots);
+            await context.SaveChangesAsync();
+        }
+
+        if (!await context.Courts.AnyAsync(c => c.BranchId == branchQ7.Id))
+        {
+            var cn1Courts = await context.Courts.AsNoTracking().Where(c => c.BranchId == branch.Id).Take(5).ToListAsync();
+            if (cn1Courts.Count > 0)
+            {
+                string[] q7Names =
+                {
+                    "Sân bóng 5-A (Bắc Q7)",
+                    "Sân bóng 5-B (Nam Q7)",
+                    "Sân bóng 7-A (Trung tâm Q7)",
+                    "Sân Pickleball VIP Q7",
+                    "Sân Cầu Lông Q7-01"
+                };
+                var q7Courts = cn1Courts.Select((c, idx) => new Court
+                {
+                    BranchId = branchQ7.Id,
+                    CourtTypeId = c.CourtTypeId,
+                    Name = idx < q7Names.Length ? q7Names[idx] : $"Sân Q7-{idx + 1}",
+                    Capacity = c.Capacity,
+                    Status = idx == 4 ? CourtStatus.Maintenance : CourtStatus.Active
+                }).ToList();
+                await context.Courts.AddRangeAsync(q7Courts);
+                await context.SaveChangesAsync();
+            }
+        }
+
+        if (!await context.PriceRules.AnyAsync(p => p.BranchId == branchQ7.Id))
+        {
+            var cn1Prices = await context.PriceRules.AsNoTracking().Where(p => p.BranchId == branch.Id).ToListAsync();
+            var q7Prices = cn1Prices.Select(p => new PriceRule
+            {
+                BranchId = branchQ7.Id,
+                CourtTypeId = p.CourtTypeId,
+                SlotType = p.SlotType,
+                DayType = p.DayType,
+                Price = p.Price,
+                ValidFrom = p.ValidFrom,
+                ValidTo = p.ValidTo
+            }).ToList();
+            await context.PriceRules.AddRangeAsync(q7Prices);
+            await context.SaveChangesAsync();
+        }
     }
 }
