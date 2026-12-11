@@ -16,10 +16,11 @@ public class LoginForm : Form
     private TextBox _txtUsername = null!;
     private TextBox _txtPassword = null!;
     private CheckBox _chkShowPassword = null!;
-    private ComboBox _cboDemoRole = null!;
     private Label _lblError = null!;
     private ModernButton _btnLogin = null!;
-    private ModernButton _btnDemoLogin = null!;
+
+    public string UsernameInput => _txtUsername.Text;
+    public string PasswordInput => _txtPassword.Text;
 
     public LoginForm()
     {
@@ -157,9 +158,9 @@ public class LoginForm : Form
         _btnLogin.Click += async (_, _) => await ExecuteLoginAsync();
         y += DpiHelper.Scale(56, factor);
 
-        var lblDemo = new Label
+        var lblQuickLogin = new Label
         {
-            Text = "Hoặc dùng nhanh chế độ Demo (Offline) theo vai trò:",
+            Text = "Đăng nhập nhanh (tự điền tài khoản & mật khẩu thật):",
             ForeColor = UITheme.TextSecondary,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
             AutoSize = true,
@@ -167,38 +168,63 @@ public class LoginForm : Form
         };
         y += DpiHelper.Scale(22, factor);
 
-        int comboWidth = DpiHelper.Scale(210, factor);
-        _cboDemoRole = new ComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Font = new Font("Segoe UI", 9.5f),
-            Location = new Point(pad, y),
-            Width = comboWidth
-        };
-        _cboDemoRole.Items.AddRange(new object[] { "Staff", "BranchManager", "Admin", "Customer" });
-        _cboDemoRole.SelectedIndex = 0;
+        int gap = DpiHelper.Scale(6, factor);
+        int quickBtnWidth = (fieldWidth - gap * 3) / 4;
+        int quickBtnHeight = DpiHelper.Scale(34, factor);
 
-        _btnDemoLogin = new ModernButton
+        var quickButtons = new (string Label, string Role, Color Bg)[]
         {
-            Text = " Vào Demo",
-            IconChar = IconChar.Bolt,
-            IconColor = Color.White,
-            BackgroundColor = UITheme.DarkNavy,
-            HoverColor = UITheme.NavySurface,
-            Size = new Size(fieldWidth - comboWidth - DpiHelper.Scale(10, factor), DpiHelper.Scale(34, factor)),
-            Location = new Point(pad + comboWidth + DpiHelper.Scale(10, factor), y - 2),
-            CornerRadius = 6,
-            Cursor = Cursors.Hand
+            ("Admin", "Admin", UITheme.DarkNavy),
+            ("Quản lý CN", "BranchManager", ColorTranslator.FromHtml("#2563EB")),
+            ("Lễ tân", "Staff", UITheme.Primary),
+            ("Khách hàng", "Customer", ColorTranslator.FromHtml("#64748B"))
         };
-        _btnDemoLogin.Click += (_, _) => ExecuteDemoLogin();
+
+        var quickControls = new List<Control>();
+        for (int i = 0; i < quickButtons.Length; i++)
+        {
+            var (label, role, bg) = quickButtons[i];
+            var btn = new ModernButton
+            {
+                Text = label,
+                BackgroundColor = bg,
+                HoverColor = UITheme.NavySurface,
+                ForeColor = Color.White,
+                Size = new Size(quickBtnWidth, quickBtnHeight),
+                Location = new Point(pad + i * (quickBtnWidth + gap), y),
+                CornerRadius = 6,
+                Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.5f * factor), FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btn.Click += async (_, _) =>
+            {
+                FillQuickAccount(role);
+                await ExecuteLoginAsync();
+            };
+            quickControls.Add(btn);
+        }
 
         Controls.AddRange(new Control[]
         {
             lblUser, _txtUsername, lblPass, _txtPassword, _chkShowPassword,
-            _lblError, _btnLogin, lblDemo, _cboDemoRole, _btnDemoLogin
+            _lblError, _btnLogin, lblQuickLogin
         });
+        Controls.AddRange(quickControls.ToArray());
 
         AcceptButton = _btnLogin;
+    }
+
+    public void FillQuickAccount(string role)
+    {
+        _txtUsername.Text = role switch
+        {
+            "Admin" => "admin@sportchain.vn",
+            "BranchManager" => "manager.cn1@sportchain.vn",
+            "Customer" => "khachhang@gmail.com",
+            _ => "staff.cn1@sportchain.vn"
+        };
+        _txtPassword.Text = "Admin@123";
+        _lblError.Text = string.Empty;
     }
 
     private async Task ExecuteLoginAsync()
@@ -243,30 +269,5 @@ public class LoginForm : Form
                 _btnLogin.Enabled = true;
             }
         }
-    }
-
-    private void ExecuteDemoLogin()
-    {
-        var selectedRole = _cboDemoRole.SelectedItem?.ToString() ?? "Staff";
-        var displayName = selectedRole switch
-        {
-            "Admin" => "Quản trị viên Hệ thống",
-            "BranchManager" => "Quản lý Chi nhánh Q7",
-            "Customer" => "Khách hàng Thành viên",
-            _ => "Lễ tân Huỳnh Tấn Phát"
-        };
-
-        UserSession.SetSession(
-            token: $"demo_jwt_{selectedRole.ToLowerInvariant()}",
-            userId: 1,
-            username: $"{selectedRole.ToLowerInvariant()}@sportchain.vn",
-            fullName: displayName,
-            role: selectedRole,
-            branchId: 1,
-            branchName: "SportChain - Chi nhánh Quận 7");
-        UserSession.IsDevMode = true;
-
-        DialogResult = DialogResult.OK;
-        Close();
     }
 }
