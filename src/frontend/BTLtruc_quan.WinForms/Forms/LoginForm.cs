@@ -18,6 +18,8 @@ public class LoginForm : Form
     private CheckBox _chkShowPassword = null!;
     private Label _lblError = null!;
     private ModernButton _btnLogin = null!;
+    private readonly List<ModernButton> _quickButtons = new();
+    private bool _isLoggingIn = false;
 
     public string UsernameInput => _txtUsername.Text;
     public string PasswordInput => _txtPassword.Text;
@@ -202,6 +204,7 @@ public class LoginForm : Form
                 await ExecuteLoginAsync();
             };
             quickControls.Add(btn);
+            _quickButtons.Add(btn);
         }
 
         Controls.AddRange(new Control[]
@@ -229,6 +232,8 @@ public class LoginForm : Form
 
     private async Task ExecuteLoginAsync()
     {
+        if (_isLoggingIn) return;
+
         _lblError.Text = string.Empty;
         var username = _txtUsername.Text.Trim();
         var password = _txtPassword.Text;
@@ -239,19 +244,26 @@ public class LoginForm : Form
             return;
         }
 
+        _isLoggingIn = true;
         _btnLogin.Enabled = false;
+        foreach (var btn in _quickButtons) btn.Enabled = false;
         Cursor = Cursors.WaitCursor;
 
         try
         {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await AuthApiService.LoginAsync(new LoginRequestDto
             {
                 Username = username,
                 Password = password
-            });
+            }, cts.Token);
 
             DialogResult = DialogResult.OK;
             Close();
+        }
+        catch (ApiException ex) when (ex.StatusCode == 408)
+        {
+            _lblError.Text = "Máy chủ / SQL Server không phản hồi (hãy kiểm tra dịch vụ SQL Server SQLEXPRESS).";
         }
         catch (ApiException ex)
         {
@@ -263,10 +275,12 @@ public class LoginForm : Form
         }
         finally
         {
+            _isLoggingIn = false;
             if (!IsDisposed)
             {
                 Cursor = Cursors.Default;
                 _btnLogin.Enabled = true;
+                foreach (var btn in _quickButtons) btn.Enabled = true;
             }
         }
     }
