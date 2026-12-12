@@ -36,7 +36,7 @@ namespace BTLtruc_quan.WebApi.Migrations
                 table: "invoices",
                 type: "bigint",
                 nullable: false,
-                defaultValue: 0L);
+                defaultValue: 1L);
 
             migrationBuilder.AddColumn<decimal>(
                 name: "court_fee",
