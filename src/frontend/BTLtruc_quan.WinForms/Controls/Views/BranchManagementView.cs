@@ -21,6 +21,9 @@ public class BranchManagementView : UserControl
     private DataGridView _dgvCounterProducts = null!;
     private DataGridView _dgvAccounts = null!;
     private DataGridView _dgvBranches = null!;
+    private DataGridView _dgvProductAnalytics = null!;
+    private Label _lblCashFlowBanner = null!;
+    private ComboBox _cboAnalyticsDays = null!;
     private List<BranchDto> _branchesCache = new();
     private Label _lblStatus = null!;
 
@@ -263,7 +266,7 @@ public class BranchManagementView : UserControl
             btnUpdateStock.Visible = isAdminOrManager && idx == 2;
             // Admin tạo SP (tồn=0), Quản lý chi nhánh nhập kho (+SL)
             btnCreateProduct.Visible = isSuperAdmin && idx == 3;
-            btnImportProductStock.Visible = isBranchManager && idx == 3;
+            btnImportProductStock.Visible = isBranchManager && (idx == 3 || idx == 6);
             btnCreateAccount.Visible = isAdminOrManager && idx == 4;
             btnToggleAccount.Visible = isAdminOrManager && idx == 4;
             btnCreateBranch.Visible = isSuperAdmin && idx == 5;
@@ -335,7 +338,64 @@ public class BranchManagementView : UserControl
         var tabBranches = new TabPage("Khu vực / Chi nhánh");
         tabBranches.Controls.Add(_dgvBranches);
 
-        _tabs.TabPages.AddRange(new[] { tabCourts, tabPrices, tabServices, tabCounterProducts, tabAccounts, tabBranches });
+        // Tab 6: Doanh thu Mặt hàng & Dòng tiền
+        var pnlAnalyticsTop = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(92, factor),
+            BackColor = UITheme.LightBackground,
+            Padding = new Padding(DpiHelper.Scale(12, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(12, factor), DpiHelper.Scale(8, factor))
+        };
+
+        _lblCashFlowBanner = new Label
+        {
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            ForeColor = UITheme.DarkNavy,
+            Text = "💰 Đang tải thống kê dòng tiền & sản lượng bán từng mặt hàng..."
+        };
+
+        var pnlDays = new Panel { Dock = DockStyle.Right, Width = DpiHelper.Scale(175, factor) };
+        _cboAnalyticsDays = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(0, DpiHelper.Scale(16, factor)),
+            Width = DpiHelper.Scale(165, factor)
+        };
+        _cboAnalyticsDays.Items.AddRange(new object[] { "7 ngày gần nhất", "30 ngày gần nhất", "Toàn thời gian" });
+        _cboAnalyticsDays.SelectedIndex = 1;
+        _cboAnalyticsDays.SelectedIndexChanged += async (_, _) => await LoadAnalyticsTabAsync();
+        pnlDays.Controls.Add(_cboAnalyticsDays);
+
+        pnlAnalyticsTop.Controls.Add(_lblCashFlowBanner);
+        pnlAnalyticsTop.Controls.Add(pnlDays);
+
+        _dgvProductAnalytics = CreateGrid();
+        _dgvProductAnalytics.Columns.Add("Id", "ID");
+        _dgvProductAnalytics.Columns.Add("Code", "Mã SP");
+        _dgvProductAnalytics.Columns.Add("Name", "Tên mặt hàng");
+        _dgvProductAnalytics.Columns.Add("Category", "Phân loại");
+        _dgvProductAnalytics.Columns.Add("Price", "Giá bán");
+        _dgvProductAnalytics.Columns.Add("Stock", "Tồn kho");
+        _dgvProductAnalytics.Columns.Add("SoldQty", "Đã bán (SL)");
+        _dgvProductAnalytics.Columns.Add("Revenue", "Doanh thu (VNĐ)");
+        _dgvProductAnalytics.Columns.Add("Status", "Đánh giá nhập hàng");
+        _dgvProductAnalytics.CellFormatting += (_, e) =>
+        {
+            if (e.ColumnIndex == 8 && e.Value != null)
+            {
+                string val = e.Value.ToString() ?? "";
+                if (val.Contains("Đắt hàng")) e.CellStyle!.ForeColor = UITheme.PrimaryDark;
+                else if (val.Contains("Hết hàng")) e.CellStyle!.ForeColor = ColorTranslator.FromHtml("#DC2626");
+                else if (val.Contains("Ế")) e.CellStyle!.ForeColor = ColorTranslator.FromHtml("#D97706");
+            }
+        };
+
+        var tabAnalytics = new TabPage("Doanh thu & Dòng tiền");
+        tabAnalytics.Controls.Add(_dgvProductAnalytics);
+        tabAnalytics.Controls.Add(pnlAnalyticsTop);
+
+        _tabs.TabPages.AddRange(new[] { tabCourts, tabPrices, tabServices, tabCounterProducts, tabAccounts, tabBranches, tabAnalytics });
 
         Controls.Add(_tabs);
         Controls.Add(topBar);
@@ -367,49 +427,63 @@ public class BranchManagementView : UserControl
         int branchId = UserSession.BranchId > 0 ? UserSession.BranchId : 1;
         _lblStatus.Text = "Đang tải dữ liệu...";
 
-        try
+        int errors = 0;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        async Task SafeLoadAsync(Func<Task> loader)
         {
-            var courts = await BranchAdminApiService.GetCourtsAsync(branchId);
-            PopulateCourts(courts);
-
-            var prices = await BranchAdminApiService.GetPriceRulesAsync(branchId);
-            PopulatePrices(prices);
-
-            var services = await BranchAdminApiService.GetServicesAsync(branchId);
-            PopulateServices(services);
-
-            var counterProducts = await PosApiService.GetCounterProductsAsync(branchId);
-            PopulateCounterProducts(counterProducts);
-
-            var branches = await BranchAdminApiService.GetBranchesAsync();
-            _branchesCache = branches;
-            PopulateBranches(branches);
-
-            var accounts = await BranchAdminApiService.GetManagedAccountsAsync(
-                Forms.MainForm.IsSuperAdminRole(UserSession.Role) ? null : branchId);
-            PopulateAccounts(accounts);
-
-            _lblStatus.Text = $"Đã đồng bộ từ máy chủ lúc {DateTime.Now:HH:mm:ss}";
+            try { await loader(); }
+            catch { errors++; }
         }
-        catch (Services.Network.ApiException ex)
+
+        await Task.WhenAll(
+            SafeLoadAsync(async () => PopulateCourts(await BranchAdminApiService.GetCourtsAsync(branchId, cts.Token))),
+            SafeLoadAsync(async () => PopulatePrices(await BranchAdminApiService.GetPriceRulesAsync(branchId, cts.Token))),
+            SafeLoadAsync(async () => PopulateServices(await BranchAdminApiService.GetServicesAsync(branchId, cts.Token))),
+            SafeLoadAsync(async () => PopulateCounterProducts(await PosApiService.GetCounterProductsAsync(branchId, null, cts.Token))),
+            SafeLoadAsync(async () =>
+            {
+                var branches = await BranchAdminApiService.GetBranchesAsync(cts.Token);
+                _branchesCache = branches;
+                PopulateBranches(branches);
+            }),
+            SafeLoadAsync(async () =>
+            {
+                var accounts = await BranchAdminApiService.GetManagedAccountsAsync(
+                    Forms.MainForm.IsSuperAdminRole(UserSession.Role) ? null : branchId, null, cts.Token);
+                PopulateAccounts(accounts);
+            }),
+            SafeLoadAsync(() => LoadAnalyticsTabAsync(cts.Token))
+        );
+
+        _lblStatus.Text = errors == 0
+            ? $"Đã đồng bộ đầy đủ lúc {DateTime.Now:HH:mm:ss}"
+            : $"Đã đồng bộ lúc {DateTime.Now:HH:mm:ss} ({errors} mục không tải được - kiểm tra Backend)";
+    }
+
+    private async Task LoadAnalyticsTabAsync(CancellationToken cancellationToken = default)
+    {
+        if (_cboAnalyticsDays == null || _lblCashFlowBanner == null || _dgvProductAnalytics == null) return;
+        int days = _cboAnalyticsDays.SelectedIndex switch { 0 => 7, 2 => 0, _ => 30 };
+        int? branchParam = Forms.MainForm.IsSuperAdminRole(UserSession.Role)
+            ? (UserSession.BranchId > 0 ? UserSession.BranchId : null)
+            : (UserSession.BranchId > 0 ? UserSession.BranchId : 1);
+
+        var summary = await PosApiService.GetProductAndCashFlowAnalyticsAsync(branchParam, days, cancellationToken);
+        if (IsDisposed || Disposing) return;
+
+        _lblCashFlowBanner.Text =
+            $"💵 DÒNG TIỀN ({(days == 0 ? "Toàn thời gian" : $"{days} ngày")}):  Tổng thực thu: {summary.NetTotalRevenue:N0} đ   |   Tiền mặt: {summary.CashAmount:N0} đ   |   Chuyển khoản VietQR: {summary.TransferAmount:N0} đ\n" +
+            $"🏟️ Doanh thu sân: {summary.TotalCourtRevenue:N0} đ   |   🥤 Thực phẩm & Dụng cụ: {summary.TotalProductRevenue:N0} đ   |   Giảm giá: -{summary.TotalDiscount:N0} đ\n" +
+            $"🧾 Số hóa đơn: {summary.BookingBillCount} bill gộp sân  •  {summary.DirectSaleCount} đơn bán lẻ tại quầy";
+
+        _dgvProductAnalytics.Rows.Clear();
+        foreach (var item in summary.ProductBreakdown)
         {
-            _dgvCourts.Rows.Clear();
-            _dgvPrices.Rows.Clear();
-            _dgvServices.Rows.Clear();
-            _dgvCounterProducts.Rows.Clear();
-            _dgvAccounts.Rows.Clear();
-            _dgvBranches.Rows.Clear();
-            _lblStatus.Text = $"⚠️ Không thể tải dữ liệu quản trị từ máy chủ (HTTP {ex.StatusCode}). Vui lòng kiểm tra Backend.";
-        }
-        catch
-        {
-            _dgvCourts.Rows.Clear();
-            _dgvPrices.Rows.Clear();
-            _dgvServices.Rows.Clear();
-            _dgvCounterProducts.Rows.Clear();
-            _dgvAccounts.Rows.Clear();
-            _dgvBranches.Rows.Clear();
-            _lblStatus.Text = "⚠️ Không thể kết nối máy chủ WebApi. Vui lòng kiểm tra Backend.";
+            _dgvProductAnalytics.Rows.Add(
+                item.ProductId, item.Code, item.Name, item.Category,
+                $"{item.Price:N0}", item.StockQuantity, item.TotalSoldQty,
+                $"{item.TotalRevenue:N0}", item.SalesStatus);
         }
     }
 
@@ -656,12 +730,13 @@ public class BranchManagementView : UserControl
 
     private async Task PromptImportCounterStockAsync()
     {
-        if (_dgvCounterProducts.SelectedRows.Count == 0)
+        DataGridView activeGrid = _tabs.SelectedIndex == 6 ? _dgvProductAnalytics : _dgvCounterProducts;
+        if (activeGrid.SelectedRows.Count == 0)
         {
             MessageBox.Show("Vui lòng chọn một sản phẩm quầy cần nhập kho.", "Chưa chọn sản phẩm", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var row = _dgvCounterProducts.SelectedRows[0];
+        var row = activeGrid.SelectedRows[0];
         if (!int.TryParse(row.Cells[0].Value?.ToString(), out int productId)) return;
         string name = row.Cells[2].Value?.ToString() ?? "Sản phẩm";
 

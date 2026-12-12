@@ -848,4 +848,78 @@ public class PosService : IPosService
             })
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<CashFlowSummaryDto> GetProductAndCashFlowAnalyticsAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 30, CancellationToken cancellationToken = default)
+    {
+        bool isManager = string.Equals(callerRole, "BRANCH_MANAGER", StringComparison.OrdinalIgnoreCase);
+        long? effectiveBranchId = isManager
+            ? (callerBranchId ?? 1)
+            : (requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null);
+
+        DateTime? cutoff = days > 0 ? DateTime.UtcNow.AddDays(-days) : null;
+
+        var invoicesQuery = _context.Invoices.AsQueryable();
+        if (effectiveBranchId.HasValue)
+            invoicesQuery = invoicesQuery.Where(i => i.BranchId == effectiveBranchId.Value);
+        if (cutoff.HasValue)
+            invoicesQuery = invoicesQuery.Where(i => i.IssuedAt >= cutoff.Value);
+
+        var invoices = await invoicesQuery
+            .Include(i => i.Items)
+            .ToListAsync(cancellationToken);
+
+        var productsQuery = _context.CounterProducts.Where(p => p.DeletedAt == null);
+        if (effectiveBranchId.HasValue)
+            productsQuery = productsQuery.Where(p => p.BranchId == effectiveBranchId.Value);
+
+        var products = await productsQuery.OrderBy(p => p.Category).ThenBy(p => p.Name).ToListAsync(cancellationToken);
+
+        var soldStats = invoices
+            .SelectMany(i => i.Items)
+            .Where(ii => ii.ItemType == InvoiceItemType.Supplement && ii.CounterProductId.HasValue)
+            .GroupBy(ii => ii.CounterProductId!.Value)
+            .ToDictionary(
+                g => g.Key,
+                g => (Qty: g.Sum(x => x.Quantity), Revenue: g.Sum(x => x.Amount)));
+
+        var breakdown = products.Select(p =>
+        {
+            var stat = soldStats.TryGetValue(p.Id, out var s) ? s : (Qty: 0, Revenue: 0m);
+            string status = p.StockQty <= 0
+                ? "❌ Hết hàng"
+                : (stat.Qty >= 10 ? "🔥 Đắt hàng" : (stat.Qty >= 3 ? "✅ Bán ổn định" : "⚠️ Bán chậm / Ế"));
+
+            return new CounterProductAnalyticsDto
+            {
+                ProductId = (int)p.Id,
+                BranchId = (int)p.BranchId,
+                Code = p.Code,
+                Name = p.Name,
+                Category = p.Category,
+                Unit = p.Unit,
+                Price = p.Price,
+                StockQuantity = p.StockQty,
+                TotalSoldQty = stat.Qty,
+                TotalRevenue = stat.Revenue,
+                SalesStatus = status
+            };
+        })
+        .OrderByDescending(x => x.TotalSoldQty)
+        .ThenByDescending(x => x.TotalRevenue)
+        .ThenBy(x => x.Name)
+        .ToList();
+
+        return new CashFlowSummaryDto
+        {
+            TotalCourtRevenue = invoices.Sum(i => i.CourtFee),
+            TotalProductRevenue = invoices.Sum(i => i.SupplementAmount),
+            TotalDiscount = invoices.Sum(i => i.DiscountAmount),
+            NetTotalRevenue = invoices.Sum(i => i.TotalAmount),
+            CashAmount = invoices.Where(i => i.PaymentMethod == PaymentMethod.Cash).Sum(i => i.TotalAmount),
+            TransferAmount = invoices.Where(i => i.PaymentMethod != PaymentMethod.Cash).Sum(i => i.TotalAmount),
+            DirectSaleCount = invoices.Count(i => string.Equals(i.SaleMode, "Direct", StringComparison.OrdinalIgnoreCase)),
+            BookingBillCount = invoices.Count(i => !string.Equals(i.SaleMode, "Direct", StringComparison.OrdinalIgnoreCase)),
+            ProductBreakdown = breakdown
+        };
+    }
 }

@@ -84,3 +84,31 @@ public class BookingProductItemDto
     public string? AddedByName { get; set; }
     public DateTime AddedAt { get; set; }
 }
+
+public class CounterProductAnalyticsDto
+{
+    public int ProductId { get; set; }
+    public int BranchId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public int StockQuantity { get; set; }
+    public int TotalSoldQty { get; set; }
+    public decimal TotalRevenue { get; set; }
+    public string SalesStatus { get; set; } = string.Empty;
+}
+
+public class CashFlowSummaryDto
+{
+    public decimal TotalCourtRevenue { get; set; }
+    public decimal TotalProductRevenue { get; set; }
+    public decimal TotalDiscount { get; set; }
+    public decimal NetTotalRevenue { get; set; }
+    public decimal CashAmount { get; set; }
+    public decimal TransferAmount { get; set; }
+    public int DirectSaleCount { get; set; }
+    public int BookingBillCount { get; set; }
+    public List<CounterProductAnalyticsDto> ProductBreakdown { get; set; } = new();
+}

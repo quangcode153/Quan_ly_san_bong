@@ -92,5 +92,16 @@ public class PosApiService : BaseApiClient
     {
         return await PutAsync<CounterProductDto>($"pos/products/{productId}/stock?addQuantity={addQuantity}&performerName={Uri.EscapeDataString(performerName)}", null, cancellationToken);
     }
+
+    /// <summary>
+    /// Thống kê doanh thu từng mặt hàng quầy, số lượng bán được và dòng tiền
+    /// </summary>
+    public static async Task<CashFlowSummaryDto> GetProductAndCashFlowAnalyticsAsync(int? branchId = null, int days = 30, CancellationToken cancellationToken = default)
+    {
+        string url = $"pos/analytics/products-cashflow?days={days}";
+        if (branchId.HasValue && branchId.Value > 0)
+            url += $"&branchId={branchId.Value}";
+        return await GetAsync<CashFlowSummaryDto>(url, cancellationToken);
+    }
 }
 

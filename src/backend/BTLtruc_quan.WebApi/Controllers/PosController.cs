@@ -268,5 +268,21 @@ public class PosController : ControllerBase
         var items = await _posService.GetBookingProductsAsync(id, cancellationToken);
         return Ok(ApiResponse<List<BookingProductItemDto>>.Ok(items));
     }
+
+    /// <summary>
+    /// Thống kê doanh thu từng mặt hàng quầy, số lượng đã bán (đắt hàng / ế) và dòng tiền
+    /// </summary>
+    [HttpGet("analytics/products-cashflow")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<CashFlowSummaryDto>>> GetProductAndCashFlowAnalytics(
+        [FromQuery] int? branchId,
+        [FromQuery] int days = 30,
+        CancellationToken cancellationToken = default)
+    {
+        var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "BRANCH_MANAGER";
+        int? callerBranchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
+        var summary = await _posService.GetProductAndCashFlowAnalyticsAsync(role, callerBranchId, branchId, days, cancellationToken);
+        return Ok(ApiResponse<CashFlowSummaryDto>.Ok(summary));
+    }
 }
 

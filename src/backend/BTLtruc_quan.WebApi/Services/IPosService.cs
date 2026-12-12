@@ -62,5 +62,10 @@ public interface IPosService
     /// Lấy danh sách thực phẩm bổ sung / dụng cụ đã gộp vào đơn đặt sân
     /// </summary>
     Task<List<BookingProductItemDto>> GetBookingProductsAsync(int bookingId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Thống kê doanh thu từng mặt hàng quầy, số lượng đã bán và dòng tiền (Tiền mặt / Chuyển khoản)
+    /// </summary>
+    Task<CashFlowSummaryDto> GetProductAndCashFlowAnalyticsAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 30, CancellationToken cancellationToken = default);
 }
 
