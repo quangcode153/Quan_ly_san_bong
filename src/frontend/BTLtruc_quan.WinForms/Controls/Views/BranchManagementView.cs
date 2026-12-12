@@ -63,7 +63,6 @@ public class BranchManagementView : UserControl
             BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
             HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
             Size = new Size(DpiHelper.Scale(135, factor), DpiHelper.Scale(34, factor)),
-            Dock = DockStyle.Right,
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             CornerRadius = 6,
             Cursor = Cursors.Hand,
@@ -79,7 +78,6 @@ public class BranchManagementView : UserControl
             BackgroundColor = UITheme.DarkNavy,
             HoverColor = UITheme.NavySurface,
             Size = new Size(DpiHelper.Scale(135, factor), DpiHelper.Scale(34, factor)),
-            Dock = DockStyle.Right,
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             CornerRadius = 6,
             Cursor = Cursors.Hand,
@@ -95,7 +93,6 @@ public class BranchManagementView : UserControl
             BackgroundColor = ColorTranslator.FromHtml("#0D9488"),
             HoverColor = ColorTranslator.FromHtml("#0F766E"),
             Size = new Size(DpiHelper.Scale(155, factor), DpiHelper.Scale(34, factor)),
-            Dock = DockStyle.Right,
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             CornerRadius = 6,
             Cursor = Cursors.Hand,
@@ -111,7 +108,6 @@ public class BranchManagementView : UserControl
             BackgroundColor = UITheme.StatusPendingPayment,
             HoverColor = ColorTranslator.FromHtml("#D97706"),
             Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(34, factor)),
-            Dock = DockStyle.Right,
             Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
             CornerRadius = 6,
             Cursor = Cursors.Hand,
@@ -140,7 +136,6 @@ public class BranchManagementView : UserControl
             BackgroundColor = UITheme.Primary,
             HoverColor = UITheme.PrimaryDark,
             Size = new Size(DpiHelper.Scale(145, factor), DpiHelper.Scale(34, factor)),
-            Dock = DockStyle.Right,
             CornerRadius = 6,
             Cursor = Cursors.Hand
         };
@@ -232,6 +227,7 @@ public class BranchManagementView : UserControl
         {
             Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             BackColor = Color.Transparent,
