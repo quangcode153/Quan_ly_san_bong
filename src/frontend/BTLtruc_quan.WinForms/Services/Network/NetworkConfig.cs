@@ -15,9 +15,11 @@ public static class NetworkConfig
         var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", AppConstants.ApiBaseUrl).TrimEnd('/');
         BaseApiUrl = envBaseUrl + "/api";
         RealtimeHubUrl = EnvConfigLoader.Get("SIGNALR_HUB_URL", envBaseUrl + "/hubs/court");
+        ChatbotBaseUrl = EnvConfigLoader.Get("CHATBOT_BASE_URL", "http://localhost:3001").TrimEnd('/');
     }
 
     public static string BaseApiUrl { get; set; }
     public static string RealtimeHubUrl { get; set; }
+    public static string ChatbotBaseUrl { get; set; }
     public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);
 }

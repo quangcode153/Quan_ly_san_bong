@@ -17,7 +17,7 @@ namespace BTLtruc_quan.WinForms.Services.Network
     {
         private static readonly HttpClient _httpClient = new HttpClient
         {
-            BaseAddress = new Uri("http://localhost:3001"),
+            BaseAddress = new Uri(NetworkConfig.ChatbotBaseUrl),
             Timeout = TimeSpan.FromSeconds(30)
         };
 
