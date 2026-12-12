@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.WinForms.Controls.Buttons;
 using BTLtruc_quan.WinForms.Controls.Common;
+using BTLtruc_quan.WinForms.Services.Network;
 using FontAwesome.Sharp;
 
 namespace BTLtruc_quan.WinForms.Forms;
@@ -65,9 +66,13 @@ public class InvoicePreviewDialog : Form
             Location = new Point(0, 0)
         };
 
+        string branchName = !string.IsNullOrWhiteSpace(_invoice.BranchName) ? _invoice.BranchName : UserSession.BranchName;
+        string branchPhone = !string.IsNullOrWhiteSpace(_invoice.BranchPhone) ? _invoice.BranchPhone : "1900 8888";
+        string branchAddr = !string.IsNullOrWhiteSpace(_invoice.BranchAddress) ? _invoice.BranchAddress : $"Hệ thống cụm sân {branchName}";
+
         var lblBranch = new Label
         {
-            Text = $"Cơ sở: {_invoice.BranchName} • Hotline: 1900 8888\nĐịa chỉ: Số 123 Nguyễn Thị Thập, P. Tân Phú, Quận 7, TP.HCM",
+            Text = $"Chi nhánh xuất HĐ: {branchName} • Hotline: {branchPhone}\nĐịa chỉ: {branchAddr}",
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
             ForeColor = UITheme.TextSecondary,
             AutoSize = true,
@@ -109,7 +114,8 @@ public class InvoicePreviewDialog : Form
 
         string rightInfo = $"Khách hàng: {_invoice.CustomerName}\n" +
                            $"Số điện thoại: {_invoice.CustomerPhone}\n" +
-                           $"Thu ngân trực: {_invoice.CashierName}";
+                           $"Thu ngân trực: {_invoice.CashierName}\n" +
+                           $"Hình thức TT: {_invoice.PaymentMethodName}";
 
         var lblMetaRight = new Label
         {
@@ -190,6 +196,10 @@ public class InvoicePreviewDialog : Form
             ? "Bán lẻ trực tiếp tại quầy"
             : "Tất toán theo Bill đơn sân";
 
+        string paymentLine = _invoice.PaymentMethod == BTLtruc_quan.Shared.Enums.PaymentMethod.Cash
+            ? $"Hình thức: {_invoice.PaymentMethodName}  •  Khách đưa: {_invoice.CashGiven:N0} đ  •  Tiền thối lại: {_invoice.CashReturn:N0} đ"
+            : $"Hình thức: {_invoice.PaymentMethodName}  •  Đã nhận đủ qua chuyển khoản / quét QR: {_invoice.FinalPaid:N0} đ";
+
         var lblCalc = new Label
         {
             Text = $"Chế độ: {modeLabel}\n" +
@@ -198,7 +208,7 @@ public class InvoicePreviewDialog : Form
                    $"Giảm giá / Chiết khấu: -{_invoice.DiscountAmount:N0} đ\n" +
                    $"TỔNG HÓA ĐƠN: {_invoice.TotalAmount:N0} đ\n" +
                    $"Đã nộp cọc trước: -{_invoice.DepositPaid:N0} đ  •  THỰC THU TẠI QUẦY: {_invoice.FinalPaid:N0} đ\n" +
-                   $"Khách đưa: {_invoice.CashGiven:N0} đ  •  Tiền thối lại: {_invoice.CashReturn:N0} đ  •  Hình thức: {_invoice.PaymentMethodName}",
+                   paymentLine,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
             ForeColor = UITheme.TextPrimary,
             Dock = DockStyle.Fill

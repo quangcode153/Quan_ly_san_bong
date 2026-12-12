@@ -71,5 +71,25 @@ public class BranchAdminApiService : BaseApiClient
     {
         return await PutAsync<bool>($"branchmanagement/accounts/{userId}/toggle-status", null, cancellationToken);
     }
+
+    public static async Task<bool> DeleteAccountAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        return await DeleteAsync<bool>($"branchmanagement/accounts/{userId}", cancellationToken);
+    }
+
+    public static async Task<bool> DeleteCourtAsync(int courtId, string performerName, CancellationToken cancellationToken = default)
+    {
+        return await DeleteAsync<bool>($"branchmanagement/courts/{courtId}?performerName={Uri.EscapeDataString(performerName)}", cancellationToken);
+    }
+
+    public static async Task<bool> ToggleBranchStatusAsync(int branchId, CancellationToken cancellationToken = default)
+    {
+        return await PutAsync<bool>($"branchmanagement/branches/{branchId}/toggle-status", null, cancellationToken);
+    }
+
+    public static async Task<bool> DeleteBranchAsync(int branchId, CancellationToken cancellationToken = default)
+    {
+        return await DeleteAsync<bool>($"branchmanagement/branches/{branchId}", cancellationToken);
+    }
 }
 

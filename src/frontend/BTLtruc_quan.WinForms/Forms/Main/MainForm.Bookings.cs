@@ -272,7 +272,8 @@ public partial class MainForm : Form
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tổng Tiền", FillWeight = 15 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đã Cọc (30%)", FillWeight = 15 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Còn Lại", FillWeight = 15 });
-        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trạng Thái", FillWeight = 24 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trạng Thái", FillWeight = 22 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thanh Toán", FillWeight = 18 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Ngày Đặt", FillWeight = 15 });
 
         _dgvBookings.CellFormatting += (s, e) =>
@@ -390,6 +391,7 @@ public partial class MainForm : Form
                               (b.BookingCode ?? string.Empty).ToLowerInvariant().Contains(query) ||
                               (b.CustomerName ?? string.Empty).ToLowerInvariant().Contains(query) ||
                               (b.CustomerPhone ?? string.Empty).ToLowerInvariant().Contains(query) ||
+                              (b.PaymentMethodLabel ?? string.Empty).ToLowerInvariant().Contains(query) ||
                               b.Details.Any(d => (d.CourtName ?? string.Empty).ToLowerInvariant().Contains(query));
 
             if (!matchQuery) return false;
@@ -423,6 +425,10 @@ public partial class MainForm : Form
                 _ => b.BookingStatus.ToString()
             };
 
+            string payLabel = !string.IsNullOrWhiteSpace(b.PaymentMethodLabel)
+                ? b.PaymentMethodLabel
+                : (b.PaymentStatus == PaymentStatus.Unpaid ? "⏳ Chưa thanh toán" : "💵 Tiền mặt");
+
             int rowIdx = _dgvBookings.Rows.Add(
                 b.BookingCode,
                 b.CustomerName,
@@ -432,6 +438,7 @@ public partial class MainForm : Form
                 b.DepositAmount.ToString("N0") + " đ",
                 b.RemainingAmount.ToString("N0") + " đ",
                 statusText,
+                payLabel,
                 b.CreatedAt.ToString("HH:mm - dd/MM")
             );
 
@@ -506,7 +513,7 @@ public partial class MainForm : Form
             DiscountAmount = 0,
             DepositPaid = selectedBooking.DepositAmount,
             CashGiven = selectedBooking.TotalAmount + 35000 - selectedBooking.DepositAmount,
-            PaymentMethod = PaymentMethod.Cash,
+            PaymentMethod = selectedBooking.PaymentMethod ?? PaymentMethod.Cash,
             CashierName = UserSession.FullName,
             CreatedAt = DateTime.Now,
             ServiceDetails = new List<BookingServiceDetailDto>

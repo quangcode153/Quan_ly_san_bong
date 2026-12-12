@@ -31,6 +31,7 @@ public partial class MainForm : Form
 
     // All-Branch Scope, Search & Combo Chart Controls
     private Panel _pnlDashFilterBar = null!;
+    private Label _lblDashScope = null!;
     private ComboBox _cboDashBranchFilter = null!;
     private SearchTextBox _txtDashBranchSearch = null!;
     private ComboBox _cboDashDays = null!;
@@ -73,7 +74,7 @@ public partial class MainForm : Form
             BackColor = Color.Transparent
         };
 
-        var lblScope = new Label
+        _lblDashScope = new Label
         {
             Text = "🏢 Phạm vi thống kê:",
             Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
@@ -126,7 +127,7 @@ public partial class MainForm : Form
         _cboDashDays.SelectedIndex = 0;
         _cboDashDays.SelectedIndexChanged += async (s, e) => await LoadDashboardOverviewAsync();
 
-        dashFilterFlow.Controls.AddRange(new Control[] { lblScope, _cboDashBranchFilter, _txtDashBranchSearch, lblDays, _cboDashDays });
+        dashFilterFlow.Controls.AddRange(new Control[] { _lblDashScope, _cboDashBranchFilter, _txtDashBranchSearch, lblDays, _cboDashDays });
         _pnlDashFilterBar.Controls.Add(dashFilterFlow);
 
         var spacerAfterFilter = new Panel { Dock = DockStyle.Top, Height = DpiHelper.Scale(12, factor), BackColor = Color.Transparent };
@@ -439,7 +440,12 @@ public partial class MainForm : Form
     private void ApplyDashboardRoleLayout()
     {
         bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
-        if (_cboDashBranchFilter != null) _cboDashBranchFilter.Enabled = isSuperAdmin;
+        if (_lblDashScope != null) _lblDashScope.Visible = isSuperAdmin;
+        if (_cboDashBranchFilter != null)
+        {
+            _cboDashBranchFilter.Visible = isSuperAdmin;
+            _cboDashBranchFilter.Enabled = isSuperAdmin;
+        }
         if (_txtDashBranchSearch != null) _txtDashBranchSearch.Visible = isSuperAdmin;
         RefreshDashboardMetrics();
     }
@@ -472,6 +478,15 @@ public partial class MainForm : Form
                 if (!reqBranchId.HasValue && overview.Branches.Count > 0)
                     _allBranchesForDash = overview.Branches;
                 PopulateDashboardBranchFilter(reqBranchId);
+            }
+            else if (!isSuperAdmin && _cboDashBranchFilter != null && overview.Branches.Count > 0)
+            {
+                var own = overview.Branches[0];
+                _isPopulatingDashBranches = true;
+                _cboDashBranchFilter.Items.Clear();
+                _cboDashBranchFilter.Items.Add($"[{own.BranchId}] {own.BranchName}");
+                _cboDashBranchFilter.SelectedIndex = 0;
+                _isPopulatingDashBranches = false;
             }
 
             ApplyDashboardOverviewToUi(overview);

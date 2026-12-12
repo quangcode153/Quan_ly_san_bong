@@ -23,7 +23,14 @@ var connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING"
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
-    options.UseSqlServer(connectionString)
+    options.UseSqlServer(connectionString, sqlOptions =>
+           {
+               sqlOptions.EnableRetryOnFailure(
+                   maxRetryCount: 3,
+                   maxRetryDelay: TimeSpan.FromSeconds(5),
+                   errorNumbersToAdd: null);
+               sqlOptions.CommandTimeout(30);
+           })
            .UseSnakeCaseNamingConvention();
 });
 

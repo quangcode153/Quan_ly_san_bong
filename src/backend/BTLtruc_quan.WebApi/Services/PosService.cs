@@ -393,6 +393,10 @@ public class PosService : IPosService
                 BookingCode = booking.Code,
                 BranchId = (int)booking.BranchId,
                 BranchName = booking.Branch?.Name ?? string.Empty,
+                BranchAddress = booking.Branch != null
+                    ? string.Join(", ", new[] { booking.Branch.Address, booking.Branch.District, booking.Branch.City }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                    : string.Empty,
+                BranchPhone = booking.Branch?.Phone ?? string.Empty,
                 CustomerName = booking.Customer?.FullName ?? string.Empty,
                 CustomerPhone = booking.Customer?.Phone ?? string.Empty,
                 CourtFee = booking.SlotAmount,
@@ -621,6 +625,57 @@ public class PosService : IPosService
         };
     }
 
+    public async Task<bool> ToggleCounterProductActiveAsync(int productId, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default)
+    {
+        var entity = await _context.CounterProducts.FirstOrDefaultAsync(p => p.Id == productId && p.DeletedAt == null, cancellationToken);
+        if (entity == null) return false;
+
+        if (string.Equals(callerRole, "BRANCH_MANAGER", StringComparison.OrdinalIgnoreCase) &&
+            callerBranchId.HasValue && entity.BranchId != callerBranchId.Value)
+        {
+            throw new UnauthorizedAccessException("Quản lý khu vực chỉ được tạm khóa sản phẩm thuộc chi nhánh mình.");
+        }
+
+        entity.IsActive = !entity.IsActive;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)entity.BranchId,
+            Action = "TOGGLE_COUNTER_PRODUCT",
+            EntityName = "CounterProduct",
+            EntityId = entity.Id.ToString(),
+            NewValue = $"{entity.Name}: IsActive={entity.IsActive}"
+        }, cancellationToken);
+
+        return true;
+    }
+
+    public async Task<bool> SoftDeleteCounterProductAsync(int productId, string performerName, CancellationToken cancellationToken = default)
+    {
+        var entity = await _context.CounterProducts.FirstOrDefaultAsync(p => p.Id == productId && p.DeletedAt == null, cancellationToken);
+        if (entity == null) return false;
+
+        entity.DeletedAt = DateTime.UtcNow;
+        entity.IsActive = false;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)entity.BranchId,
+            Action = "DELETE_COUNTER_PRODUCT",
+            EntityName = "CounterProduct",
+            EntityId = entity.Id.ToString(),
+            NewValue = $"Đã xóa mềm sản phẩm {entity.Name}"
+        }, cancellationToken);
+
+        return true;
+    }
+
     public async Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Items == null || request.Items.Count == 0)
@@ -736,6 +791,10 @@ public class PosService : IPosService
                 BookingCode = "BÁN LẺ TẠI QUẦY",
                 BranchId = branchId,
                 BranchName = branch?.Name ?? "Chi nhánh SportChain",
+                BranchAddress = branch != null
+                    ? string.Join(", ", new[] { branch.Address, branch.District, branch.City }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                    : string.Empty,
+                BranchPhone = branch?.Phone ?? string.Empty,
                 CustomerName = invoice.CustomerName ?? "Khách mua lẻ tại quầy",
                 CustomerPhone = invoice.CustomerPhone ?? "---",
                 CourtFee = 0m,
@@ -873,6 +932,9 @@ public class PosService : IPosService
             productsQuery = productsQuery.Where(p => p.BranchId == effectiveBranchId.Value);
 
         var products = await productsQuery.OrderBy(p => p.Category).ThenBy(p => p.Name).ToListAsync(cancellationToken);
+        var branchNames = await _context.Branches
+            .Where(b => b.DeletedAt == null)
+            .ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
 
         var soldStats = invoices
             .SelectMany(i => i.Items)
@@ -893,6 +955,7 @@ public class PosService : IPosService
             {
                 ProductId = (int)p.Id,
                 BranchId = (int)p.BranchId,
+                BranchName = branchNames.TryGetValue(p.BranchId, out var bName) ? bName : $"CN #{p.BranchId}",
                 Code = p.Code,
                 Name = p.Name,
                 Category = p.Category,

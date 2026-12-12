@@ -71,6 +71,8 @@ public class InvoiceDto
     public string BookingCode { get; set; } = string.Empty;
     public int BranchId { get; set; }
     public string BranchName { get; set; } = string.Empty;
+    public string BranchAddress { get; set; } = string.Empty;
+    public string BranchPhone { get; set; } = string.Empty;
     public string CustomerName { get; set; } = string.Empty;
     public string CustomerPhone { get; set; } = string.Empty;
     
@@ -89,7 +91,14 @@ public class InvoiceDto
     public decimal CashReturn => Math.Max(0, CashGiven - FinalPaid);
     
     public PaymentMethod PaymentMethod { get; set; }
-    public string PaymentMethodName => PaymentMethod.ToString();
+    public string PaymentMethodName => PaymentMethod switch
+    {
+        PaymentMethod.Cash => "Tiền mặt (Cash)",
+        PaymentMethod.Transfer => "Chuyển khoản / Mã QR (MoMo/VietQR)",
+        PaymentMethod.Gateway => "Ví điện tử / Mã QR (MoMo)",
+        PaymentMethod.Card => "Thẻ ngân hàng",
+        _ => PaymentMethod.ToString()
+    };
     public string CashierName { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     

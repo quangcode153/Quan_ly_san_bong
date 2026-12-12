@@ -809,11 +809,18 @@ public class CounterSaleDialog : Form
                     return;
                 }
 
+                string custName = string.IsNullOrWhiteSpace(_txtCustomerName.Text) ? "Khách mua lẻ tại quầy" : _txtCustomerName.Text.Trim();
+                if (payMethod == PaymentMethod.Transfer && finalTotal > 0)
+                {
+                    using var qrDlg = new QrPaymentConfirmDialog(finalTotal, $"POS-{DateTime.Now:HHmmss}", custName);
+                    if (qrDlg.ShowDialog(this) != DialogResult.OK) return;
+                }
+
                 var req = new CounterDirectSaleRequest
                 {
                     BranchId = UserSession.BranchId,
                     PerformerName = UserSession.FullName,
-                    CustomerName = string.IsNullOrWhiteSpace(_txtCustomerName.Text) ? "Khách mua lẻ tại quầy" : _txtCustomerName.Text.Trim(),
+                    CustomerName = custName,
                     CustomerPhone = _txtCustomerPhone.Text.Trim(),
                     PaymentMethod = payMethod,
                     CashGiven = payMethod == PaymentMethod.Cash ? cashGiven : finalTotal,

@@ -49,6 +49,16 @@ public interface IPosService
     Task<CounterProductDto> ImportCounterProductStockAsync(int productId, int addQuantity, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Tạm khóa (ngừng bán) / mở bán sản phẩm quầy
+    /// </summary>
+    Task<bool> ToggleCounterProductActiveAsync(int productId, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Xóa mềm sản phẩm quầy (chỉ Admin)
+    /// </summary>
+    Task<bool> SoftDeleteCounterProductAsync(int productId, string performerName, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Chế độ 1: Tính trực tiếp tại quầy (Bán lẻ thực phẩm / dụng cụ, tạo bill riêng không gắn ca sân)
     /// </summary>
     Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default);

@@ -114,5 +114,15 @@ public class PosApiService : BaseApiClient
             url += $"&branchId={branchId.Value}";
         return await GetAsync<DashboardOverviewDto>(url, cancellationToken);
     }
+
+    public static async Task<bool> ToggleCounterProductActiveAsync(int productId, CancellationToken cancellationToken = default)
+    {
+        return await PutAsync<bool>($"pos/products/{productId}/toggle-active", null, cancellationToken);
+    }
+
+    public static async Task<bool> DeleteCounterProductAsync(int productId, CancellationToken cancellationToken = default)
+    {
+        return await DeleteAsync<bool>($"pos/products/{productId}", cancellationToken);
+    }
 }
 

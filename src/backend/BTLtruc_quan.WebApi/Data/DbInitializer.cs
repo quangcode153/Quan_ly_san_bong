@@ -483,5 +483,8 @@ public static class DbInitializer
             await context.PriceRules.AddRangeAsync(q7Prices);
             await context.SaveChangesAsync();
         }
+
+        // 13. Bổ sung dữ liệu mẫu phong phú (~10-20 bản ghi mỗi phần, đa trạng thái & chi nhánh)
+        await DbSeedRichExtensions.SeedRichDemoDataAsync(context);
     }
 }

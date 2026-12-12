@@ -363,6 +363,18 @@ public partial class PosActionDialog : Form
             return;
         }
 
+        if (_cboPaymentMethod.SelectedIndex == 1 && finalDue > 0)
+        {
+            using var qrDlg = new QrPaymentConfirmDialog(finalDue, _activeBookingCode, _initialCell?.CustomerName ?? "Khách thanh toán tại quầy");
+            if (qrDlg.ShowDialog(this) != DialogResult.OK)
+            {
+                Cursor = Cursors.Default;
+                _btnConfirmCheckout.Enabled = true;
+                return;
+            }
+            cashGiven = finalDue;
+        }
+
         var invoice = new InvoiceDto
         {
             InvoiceCode = $"HD-{DateTime.Now:yyyyMMdd}-{new Random().Next(100, 999)}",

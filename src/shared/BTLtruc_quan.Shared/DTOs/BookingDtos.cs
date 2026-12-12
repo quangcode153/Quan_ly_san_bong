@@ -21,6 +21,9 @@ public class BookingDto
     
     public PaymentStatus PaymentStatus { get; set; }
     public string PaymentStatusName => PaymentStatus.ToString();
+
+    public PaymentMethod? PaymentMethod { get; set; }
+    public string PaymentMethodLabel { get; set; } = string.Empty;
     
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }

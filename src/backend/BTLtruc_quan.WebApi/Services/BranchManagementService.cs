@@ -719,4 +719,91 @@ public class BranchManagementService : IBranchManagementService
 
         return true;
     }
+
+    public async Task<bool> SoftDeleteAccountAsync(int userId, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default)
+    {
+        var user = await _context.Users.Include(u => u.Role).FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null, cancellationToken);
+        if (user == null) return false;
+
+        if (user.Role?.Code == "ADMIN")
+            throw new InvalidOperationException("Không thể xóa tài khoản Quản trị viên tối cao.");
+
+        if (string.Equals(callerRole, "BRANCH_MANAGER", StringComparison.OrdinalIgnoreCase))
+        {
+            if (user.Role?.Code != "STAFF" || user.BranchId != callerBranchId)
+                throw new UnauthorizedAccessException("Quản lý khu vực chỉ được xóa tài khoản Nhân viên thuộc chi nhánh mình.");
+        }
+
+        user.DeletedAt = DateTime.UtcNow;
+        user.Status = UserStatus.Locked;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)(user.BranchId ?? 1),
+            Action = "DELETE_ACCOUNT",
+            EntityName = "User",
+            EntityId = user.Id.ToString(),
+            NewValue = $"Đã xóa mềm tài khoản {user.FullName} ({user.Role?.Code})"
+        }, cancellationToken);
+
+        return true;
+    }
+
+    public async Task<bool> ToggleBranchStatusAsync(int branchId, string performerName, CancellationToken cancellationToken = default)
+    {
+        var branch = await _context.Branches.FirstOrDefaultAsync(b => b.Id == branchId && b.DeletedAt == null, cancellationToken);
+        if (branch == null) return false;
+
+        branch.Status = branch.Status == BranchStatus.Active ? BranchStatus.Locked : BranchStatus.Active;
+        branch.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)branch.Id,
+            Action = "TOGGLE_BRANCH_STATUS",
+            EntityName = "Branch",
+            EntityId = branch.Id.ToString(),
+            NewValue = $"{branch.Name}: {branch.Status}"
+        }, cancellationToken);
+
+        return true;
+    }
+
+    public async Task<bool> SoftDeleteBranchAsync(int branchId, string performerName, CancellationToken cancellationToken = default)
+    {
+        if (branchId == 1)
+            throw new InvalidOperationException("Không thể xóa chi nhánh mặc định của hệ thống.");
+
+        var branch = await _context.Branches.FirstOrDefaultAsync(b => b.Id == branchId && b.DeletedAt == null, cancellationToken);
+        if (branch == null) return false;
+
+        bool hasActiveBookings = await _context.Bookings.AnyAsync(b =>
+            b.BranchId == branchId &&
+            (b.Status == BookingStatus.Holding || b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.CheckedIn),
+            cancellationToken);
+        if (hasActiveBookings)
+            throw new InvalidOperationException("Không thể xóa chi nhánh đang có đơn đặt sân hoạt động.");
+
+        branch.DeletedAt = DateTime.UtcNow;
+        branch.Status = BranchStatus.Locked;
+        branch.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)branch.Id,
+            Action = "DELETE_BRANCH",
+            EntityName = "Branch",
+            EntityId = branch.Id.ToString(),
+            NewValue = $"Đã xóa mềm chi nhánh {branch.Name}"
+        }, cancellationToken);
+
+        return true;
+    }
 }

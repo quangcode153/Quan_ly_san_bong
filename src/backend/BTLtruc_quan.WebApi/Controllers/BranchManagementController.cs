@@ -69,7 +69,10 @@ public class BranchManagementController : ControllerBase
     {
         try
         {
-            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            string? jwtName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name;
+            string performer = !string.IsNullOrWhiteSpace(jwtName)
+                ? jwtName
+                : (!string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở");
             bool result = await _branchService.SetCourtMaintenanceStatusAsync(id, isMaintenance, performer, cancellationToken);
             return Ok(ApiResponse<bool>.Ok(result, isMaintenance ? "Đã chuyển sân sang trạng thái bảo trì." : "Đã mở lại sân hoạt động."));
         }
@@ -88,7 +91,10 @@ public class BranchManagementController : ControllerBase
     {
         try
         {
-            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            string? jwtName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name;
+            string performer = !string.IsNullOrWhiteSpace(jwtName)
+                ? jwtName
+                : (!string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở");
             bool result = await _branchService.SoftDeleteCourtAsync(id, performer, cancellationToken);
             return Ok(ApiResponse<bool>.Ok(result, "Đã xóa mềm sân thi đấu thành công."));
         }
@@ -139,7 +145,10 @@ public class BranchManagementController : ControllerBase
     {
         try
         {
-            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            string? jwtName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name;
+            string performer = !string.IsNullOrWhiteSpace(jwtName)
+                ? jwtName
+                : (!string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở");
             bool result = await _branchService.UpdateStockQuantityAsync(id, newStock, performer, cancellationToken);
             return Ok(ApiResponse<bool>.Ok(result, "Cập nhật tồn kho thành công."));
         }
@@ -232,6 +241,53 @@ public class BranchManagementController : ControllerBase
         catch (UnauthorizedAccessException ex)
         {
             return StatusCode(403, ApiResponse<bool>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<bool>.Fail(ex.Message));
+        }
+    }
+
+    [HttpDelete("accounts/{id}")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteAccount(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (role, callerBranchId, performer) = GetCallerContext();
+            bool ok = await _branchService.SoftDeleteAccountAsync(id, performer, role, callerBranchId, cancellationToken);
+            if (!ok) return NotFound(ApiResponse<bool>.Fail($"Không tìm thấy tài khoản #{id}."));
+            return Ok(ApiResponse<bool>.Ok(true, "Đã xóa mềm tài khoản thành công."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, ApiResponse<bool>.Fail(ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<bool>.Fail(ex.Message));
+        }
+    }
+
+    [HttpPut("branches/{id}/toggle-status")]
+    [Authorize(Roles = "ADMIN")]
+    public async Task<ActionResult<ApiResponse<bool>>> ToggleBranchStatus(int id, CancellationToken cancellationToken)
+    {
+        var (_, _, performer) = GetCallerContext();
+        bool ok = await _branchService.ToggleBranchStatusAsync(id, performer, cancellationToken);
+        if (!ok) return NotFound(ApiResponse<bool>.Fail($"Không tìm thấy chi nhánh #{id}."));
+        return Ok(ApiResponse<bool>.Ok(true, "Đã cập nhật trạng thái chi nhánh."));
+    }
+
+    [HttpDelete("branches/{id}")]
+    [Authorize(Roles = "ADMIN")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteBranch(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (_, _, performer) = GetCallerContext();
+            bool ok = await _branchService.SoftDeleteBranchAsync(id, performer, cancellationToken);
+            if (!ok) return NotFound(ApiResponse<bool>.Fail($"Không tìm thấy chi nhánh #{id}."));
+            return Ok(ApiResponse<bool>.Ok(true, "Đã xóa mềm chi nhánh thành công."));
         }
         catch (InvalidOperationException ex)
         {

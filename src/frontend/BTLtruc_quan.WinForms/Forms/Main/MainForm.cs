@@ -695,6 +695,12 @@ public partial class MainForm : Form
         btn.HoverColor = UITheme.PrimaryDark;
         btn.ForeColor = Color.White;
         btn.IconColor = Color.White;
+
+        if (_cboGlobalBranchSelector != null)
+        {
+            // Trang Tổng quan & Thống kê đã có bộ lọc "Phạm vi thống kê" riêng, ẩn dropdown trên header để tránh trùng lặp
+            _cboGlobalBranchSelector.Visible = IsSuperAdminRole(UserSession.Role) && btn != _btnNavDashboard;
+        }
     }
 
     private void ResetNavButton(ModernButton btn, IconChar icon)
@@ -785,7 +791,7 @@ public partial class MainForm : Form
 
         if (_cboGlobalBranchSelector != null)
         {
-            _cboGlobalBranchSelector.Visible = isSuperAdmin;
+            _cboGlobalBranchSelector.Visible = isSuperAdmin && _currentNavigationIndex != 0;
         }
 
         if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;

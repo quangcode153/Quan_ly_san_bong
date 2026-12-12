@@ -155,7 +155,10 @@ public class PosController : ControllerBase
         {
             var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "BRANCH_MANAGER";
             int? branchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
-            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : (User.Identity?.Name ?? "Quản lý chi nhánh");
+            string? jwtName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name;
+            string performer = !string.IsNullOrWhiteSpace(jwtName)
+                ? jwtName
+                : (!string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý chi nhánh");
             var updated = await _posService.ImportCounterProductStockAsync(id, addQuantity, performer, role, branchId, cancellationToken);
             return Ok(ApiResponse<CounterProductDto>.Ok(updated, $"Đã nhập kho +{addQuantity} {updated.Unit}."));
         }
@@ -171,6 +174,35 @@ public class PosController : ControllerBase
         {
             return BadRequest(ApiResponse<CounterProductDto>.Fail(ex.Message));
         }
+    }
+
+    [HttpPut("products/{id}/toggle-active")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<bool>>> ToggleCounterProductActive(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "BRANCH_MANAGER";
+            int? branchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
+            string performer = User.Identity?.Name ?? "Quản lý";
+            bool ok = await _posService.ToggleCounterProductActiveAsync(id, performer, role, branchId, cancellationToken);
+            if (!ok) return NotFound(ApiResponse<bool>.Fail($"Không tìm thấy sản phẩm #{id}."));
+            return Ok(ApiResponse<bool>.Ok(true, "Đã cập nhật trạng thái sản phẩm quầy."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, ApiResponse<bool>.Fail(ex.Message));
+        }
+    }
+
+    [HttpDelete("products/{id}")]
+    [Authorize(Roles = "ADMIN")]
+    public async Task<ActionResult<ApiResponse<bool>>> DeleteCounterProduct(int id, CancellationToken cancellationToken)
+    {
+        string performer = User.Identity?.Name ?? "Quản trị viên";
+        bool ok = await _posService.SoftDeleteCounterProductAsync(id, performer, cancellationToken);
+        if (!ok) return NotFound(ApiResponse<bool>.Fail($"Không tìm thấy sản phẩm #{id}."));
+        return Ok(ApiResponse<bool>.Ok(true, "Đã xóa mềm sản phẩm quầy."));
     }
 
     /// <summary>

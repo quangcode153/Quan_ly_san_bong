@@ -35,6 +35,7 @@ public class BookingService : IBookingService
         var bookings = await _dbContext.Bookings
             .Include(b => b.Branch)
             .Include(b => b.Customer)
+            .Include(b => b.Payments)
             .Include(b => b.Slots)
                 .ThenInclude(s => s.Court)
                     .ThenInclude(c => c.CourtType)
@@ -299,6 +300,7 @@ public class BookingService : IBookingService
         var query = _dbContext.Bookings
             .Include(b => b.Branch)
             .Include(b => b.Customer)
+            .Include(b => b.Payments)
             .Include(b => b.Slots)
                 .ThenInclude(s => s.Court)
                     .ThenInclude(c => c.CourtType)
@@ -546,6 +548,7 @@ public class BookingService : IBookingService
         return await _dbContext.Bookings
             .Include(b => b.Branch)
             .Include(b => b.Customer)
+            .Include(b => b.Payments)
             .Include(b => b.Slots)
                 .ThenInclude(s => s.Court)
                     .ThenInclude(c => c.CourtType)
@@ -565,6 +568,24 @@ public class BookingService : IBookingService
 
     private static BookingDto MapToDto(Booking booking)
     {
+        var latestPaid = booking.Payments?
+            .Where(p => p.Status == PaymentTransactionStatus.Success)
+            .OrderByDescending(p => p.PaidAt ?? p.CreatedAt)
+            .FirstOrDefault();
+
+        PaymentMethod? resolvedMethod = latestPaid?.Method
+            ?? (booking.PaidAmount > 0
+                ? (booking.Source == BookingSource.Online ? PaymentMethod.Transfer : PaymentMethod.Cash)
+                : null);
+
+        string methodLabel = resolvedMethod switch
+        {
+            PaymentMethod.Cash => "💵 Tiền mặt",
+            PaymentMethod.Transfer or PaymentMethod.Gateway => "📱 Chuyển khoản QR",
+            PaymentMethod.Card => "💳 Thẻ ngân hàng",
+            _ => "⏳ Chưa thanh toán"
+        };
+
         return new BookingDto
         {
             Id = (int)booking.Id,
@@ -584,6 +605,8 @@ public class BookingService : IBookingService
                 BookingPaymentStatus.Refunded => PaymentStatus.Refunded,
                 _ => PaymentStatus.Unpaid
             },
+            PaymentMethod = resolvedMethod,
+            PaymentMethodLabel = methodLabel,
             Notes = booking.Note,
             CreatedAt = booking.CreatedAt,
             ExpiresAt = booking.Status == BookingStatus.Holding ? booking.HoldExpiresAt : null,
