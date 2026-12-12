@@ -76,5 +76,21 @@ public class PosApiService : BaseApiClient
     {
         return await GetAsync<List<BookingProductItemDto>>($"pos/booking/{bookingId}/products", cancellationToken);
     }
+
+    /// <summary>
+    /// Admin tạo sản phẩm mới tại quầy (tồn kho ban đầu mặc định = 0)
+    /// </summary>
+    public static async Task<CounterProductDto> CreateCounterProductAsync(CreateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<CounterProductDto>($"pos/products?performerName={Uri.EscapeDataString(performerName)}", request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Quản lý chi nhánh nhập kho (+SL) cho sản phẩm tại quầy của chi nhánh mình
+    /// </summary>
+    public static async Task<CounterProductDto> ImportCounterProductStockAsync(int productId, int addQuantity, string performerName, CancellationToken cancellationToken = default)
+    {
+        return await PutAsync<CounterProductDto>($"pos/products/{productId}/stock?addQuantity={addQuantity}&performerName={Uri.EscapeDataString(performerName)}", null, cancellationToken);
+    }
 }
 

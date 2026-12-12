@@ -108,15 +108,21 @@ public class PosController : ControllerBase
         [FromQuery] string? category,
         CancellationToken cancellationToken)
     {
-        var products = await _posService.GetCounterProductsAsync(branchId, category, cancellationToken);
+        var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? string.Empty;
+        var branchClaim = User.FindFirst("branch_id")?.Value;
+        int effectiveBranchId = (role == "BRANCH_MANAGER" || role == "STAFF") && int.TryParse(branchClaim, out int bId) && bId > 0
+            ? bId
+            : (branchId > 0 ? branchId : 1);
+
+        var products = await _posService.GetCounterProductsAsync(effectiveBranchId, category, cancellationToken);
         return Ok(ApiResponse<List<CounterProductDto>>.Ok(products));
     }
 
     /// <summary>
-    /// Tạo sản phẩm mới tại quầy (Admin / Quản lý chi nhánh)
+    /// Tạo sản phẩm mới tại quầy (Chỉ ADMIN - khởi tạo tồn kho = 0)
     /// </summary>
     [HttpPost("products")]
-    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    [Authorize(Roles = "ADMIN")]
     public async Task<ActionResult<ApiResponse<CounterProductDto>>> CreateCounterProduct(
         [FromBody] CreateCounterProductRequest request,
         [FromQuery] string? performerName,
@@ -124,9 +130,42 @@ public class PosController : ControllerBase
     {
         try
         {
-            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : "Quản lý cơ sở";
+            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : (User.Identity?.Name ?? "Quản trị viên");
             var created = await _posService.CreateCounterProductAsync(request, performer, cancellationToken);
-            return Ok(ApiResponse<CounterProductDto>.Ok(created, "Đã thêm sản phẩm quầy mới."));
+            return Ok(ApiResponse<CounterProductDto>.Ok(created, "Đã tạo sản phẩm mới (tồn kho ban đầu = 0)."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResponse<CounterProductDto>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Quản lý chi nhánh nhập kho bổ sung số lượng cho sản phẩm quầy thuộc chi nhánh mình
+    /// </summary>
+    [HttpPut("products/{id}/stock")]
+    [Authorize(Roles = "BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<CounterProductDto>>> ImportProductStock(
+        int id,
+        [FromQuery] int addQuantity,
+        [FromQuery] string? performerName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "BRANCH_MANAGER";
+            int? branchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
+            string performer = !string.IsNullOrWhiteSpace(performerName) ? performerName : (User.Identity?.Name ?? "Quản lý chi nhánh");
+            var updated = await _posService.ImportCounterProductStockAsync(id, addQuantity, performer, role, branchId, cancellationToken);
+            return Ok(ApiResponse<CounterProductDto>.Ok(updated, $"Đã nhập kho +{addQuantity} {updated.Unit}."));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, ApiResponse<CounterProductDto>.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse<CounterProductDto>.Fail(ex.Message));
         }
         catch (ArgumentException ex)
         {

@@ -44,6 +44,11 @@ public interface IPosService
     Task<CounterProductDto> UpdateCounterProductAsync(int id, UpdateCounterProductRequest request, string performerName, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Quản lý chi nhánh nhập kho bổ sung số lượng cho sản phẩm tại quầy của chi nhánh mình
+    /// </summary>
+    Task<CounterProductDto> ImportCounterProductStockAsync(int productId, int addQuantity, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Chế độ 1: Tính trực tiếp tại quầy (Bán lẻ thực phẩm / dụng cụ, tạo bill riêng không gắn ca sân)
     /// </summary>
     Task<PosCheckoutResponseDto> ProcessDirectCounterSaleAsync(CounterDirectSaleRequest request, CancellationToken cancellationToken = default);

@@ -503,7 +503,8 @@ public class PosService : IPosService
             Category = string.IsNullOrWhiteSpace(request.Category) ? "Thực phẩm & Đồ uống" : request.Category.Trim(),
             Unit = string.IsNullOrWhiteSpace(request.Unit) ? "Cái" : request.Unit.Trim(),
             Price = request.Price,
-            StockQty = request.StockQuantity,
+            // Quy tắc: Admin tạo sản phẩm ban đầu luôn có tồn kho = 0, Quản lý chi nhánh sẽ nhập kho sau
+            StockQty = 0,
             IsActive = true
         };
 
@@ -552,6 +553,59 @@ public class PosService : IPosService
         entity.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        return new CounterProductDto
+        {
+            Id = (int)entity.Id,
+            BranchId = (int)entity.BranchId,
+            Code = entity.Code,
+            Name = entity.Name,
+            Category = entity.Category,
+            Unit = entity.Unit,
+            Price = entity.Price,
+            StockQuantity = entity.StockQty,
+            IsActive = entity.IsActive
+        };
+    }
+
+    public async Task<CounterProductDto> ImportCounterProductStockAsync(int productId, int addQuantity, string performerName, string callerRole, int? callerBranchId, CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(callerRole, "BRANCH_MANAGER", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Chỉ Quản lý chi nhánh (BRANCH_MANAGER) mới có quyền nhập kho sản phẩm quầy.");
+        }
+        if (addQuantity <= 0)
+        {
+            throw new ArgumentException("Số lượng nhập kho phải lớn hơn 0.");
+        }
+
+        var entity = await _context.CounterProducts.FirstOrDefaultAsync(p => p.Id == productId && p.DeletedAt == null, cancellationToken);
+        if (entity == null)
+        {
+            throw new KeyNotFoundException($"Không tìm thấy sản phẩm quầy ID {productId}.");
+        }
+
+        if (callerBranchId.HasValue && entity.BranchId != callerBranchId.Value)
+        {
+            throw new UnauthorizedAccessException("Quản lý chi nhánh chỉ được nhập kho cho sản phẩm thuộc chi nhánh mình.");
+        }
+
+        int oldStock = entity.StockQty;
+        entity.StockQty += addQuantity;
+        entity.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(new CreateAuditLogRequest
+        {
+            PerformerName = performerName,
+            BranchId = (int)entity.BranchId,
+            Action = "IMPORT_COUNTER_STOCK",
+            EntityName = "CounterProduct",
+            EntityId = entity.Id.ToString(),
+            OldValue = $"Tồn cũ: {oldStock}",
+            NewValue = $"Nhập +{addQuantity} -> Tồn mới: {entity.StockQty}",
+            Notes = $"Nhập kho sản phẩm {entity.Name}"
+        }, cancellationToken);
 
         return new CounterProductDto
         {

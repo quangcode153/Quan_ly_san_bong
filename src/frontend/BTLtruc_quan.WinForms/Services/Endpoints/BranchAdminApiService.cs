@@ -42,5 +42,34 @@ public class BranchAdminApiService : BaseApiClient
     {
         return await PutAsync<bool>($"branchmanagement/services/{serviceItemId}/stock?newStock={newStock}&performerName={Uri.EscapeDataString(performerName)}", null, cancellationToken);
     }
+
+    public static async Task<List<BranchDto>> GetBranchesAsync(CancellationToken cancellationToken = default)
+    {
+        return await GetAsync<List<BranchDto>>("branchmanagement/branches", cancellationToken);
+    }
+
+    public static async Task<BranchDto> CreateBranchAsync(CreateBranchRequest request, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<BranchDto>("branchmanagement/branches", request, cancellationToken);
+    }
+
+    public static async Task<List<ManagedAccountDto>> GetManagedAccountsAsync(int? branchId = null, string? roleFilter = null, CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (branchId.HasValue && branchId.Value > 0) query.Add($"branchId={branchId.Value}");
+        if (!string.IsNullOrWhiteSpace(roleFilter)) query.Add($"roleFilter={Uri.EscapeDataString(roleFilter)}");
+        string qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+        return await GetAsync<List<ManagedAccountDto>>($"branchmanagement/accounts{qs}", cancellationToken);
+    }
+
+    public static async Task<ManagedAccountDto> CreateManagedAccountAsync(CreateManagedAccountRequest request, CancellationToken cancellationToken = default)
+    {
+        return await PostAsync<ManagedAccountDto>("branchmanagement/accounts", request, cancellationToken);
+    }
+
+    public static async Task<bool> ToggleAccountStatusAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        return await PutAsync<bool>($"branchmanagement/accounts/{userId}/toggle-status", null, cancellationToken);
+    }
 }
 

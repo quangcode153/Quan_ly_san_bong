@@ -18,6 +18,10 @@ public class BranchManagementView : UserControl
     private DataGridView _dgvCourts = null!;
     private DataGridView _dgvPrices = null!;
     private DataGridView _dgvServices = null!;
+    private DataGridView _dgvCounterProducts = null!;
+    private DataGridView _dgvAccounts = null!;
+    private DataGridView _dgvBranches = null!;
+    private List<BranchDto> _branchesCache = new();
     private Label _lblStatus = null!;
 
     public BranchManagementView()
@@ -142,6 +146,76 @@ public class BranchManagementView : UserControl
         };
         btnReload.Click += async (_, _) => await LoadDataAsync();
 
+        var btnCreateProduct = new ModernButton
+        {
+            Text = " + Tạo SP Quầy (Kho=0)",
+            IconChar = IconChar.Plus,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
+            HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
+            Size = new Size(DpiHelper.Scale(180, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand
+        };
+        btnCreateProduct.Click += async (_, _) => await PromptCreateCounterProductAsync();
+
+        var btnImportProductStock = new ModernButton
+        {
+            Text = " Nhập kho (+SL)",
+            IconChar = IconChar.BoxesStacked,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#0D9488"),
+            HoverColor = ColorTranslator.FromHtml("#0F766E"),
+            Size = new Size(DpiHelper.Scale(145, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand
+        };
+        btnImportProductStock.Click += async (_, _) => await PromptImportCounterStockAsync();
+
+        var btnCreateAccount = new ModernButton
+        {
+            Text = " + Tạo Tài Khoản",
+            IconChar = IconChar.UserPlus,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
+            HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
+            Size = new Size(DpiHelper.Scale(155, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand
+        };
+        btnCreateAccount.Click += async (_, _) => await PromptCreateAccountAsync();
+
+        var btnToggleAccount = new ModernButton
+        {
+            Text = " Khóa / Mở TK",
+            IconChar = IconChar.UserLock,
+            IconColor = Color.White,
+            BackgroundColor = UITheme.StatusPendingPayment,
+            HoverColor = ColorTranslator.FromHtml("#D97706"),
+            Size = new Size(DpiHelper.Scale(140, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand
+        };
+        btnToggleAccount.Click += async (_, _) => await ToggleSelectedAccountAsync();
+
+        var btnCreateBranch = new ModernButton
+        {
+            Text = " + Tạo Khu Vực Mới",
+            IconChar = IconChar.Building,
+            IconColor = Color.White,
+            BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
+            HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
+            Size = new Size(DpiHelper.Scale(165, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
+            CornerRadius = 6,
+            Cursor = Cursors.Hand
+        };
+        btnCreateBranch.Click += async (_, _) => await PromptCreateBranchAsync();
+
         _lblStatus = new Label
         {
             Text = "Sẵn sàng",
@@ -150,7 +224,7 @@ public class BranchManagementView : UserControl
             AutoSize = false,
             AutoEllipsis = true,
             Height = DpiHelper.Scale(20, factor),
-            Width = DpiHelper.Scale(360, factor),
+            Width = DpiHelper.Scale(340, factor),
             Location = new Point(pad, DpiHelper.Scale(36, factor))
         };
 
@@ -165,7 +239,8 @@ public class BranchManagementView : UserControl
         };
         actionsFlow.Controls.AddRange(new Control[]
         {
-            btnToggleMaintenance, btnAddCourt, btnUpdatePrice, btnUpdateStock, btnReload
+            btnToggleMaintenance, btnAddCourt, btnUpdatePrice, btnUpdateStock,
+            btnCreateProduct, btnImportProductStock, btnCreateAccount, btnToggleAccount, btnCreateBranch, btnReload
         });
 
         topBar.Controls.AddRange(new Control[]
@@ -183,12 +258,19 @@ public class BranchManagementView : UserControl
         {
             bool isAdminOrManager = Forms.MainForm.IsAdminRole(UserSession.Role);
             bool isSuperAdmin = Forms.MainForm.IsSuperAdminRole(UserSession.Role);
+            bool isBranchManager = isAdminOrManager && !isSuperAdmin;
             int idx = _tabs.SelectedIndex;
 
             btnToggleMaintenance.Visible = isAdminOrManager && idx == 0;
             btnAddCourt.Visible = isSuperAdmin && idx == 0;
             btnUpdatePrice.Visible = isAdminOrManager && idx == 1;
             btnUpdateStock.Visible = isAdminOrManager && idx == 2;
+            // Admin tạo SP (tồn=0), Quản lý chi nhánh nhập kho (+SL)
+            btnCreateProduct.Visible = isSuperAdmin && idx == 3;
+            btnImportProductStock.Visible = isBranchManager && idx == 3;
+            btnCreateAccount.Visible = isAdminOrManager && idx == 4;
+            btnToggleAccount.Visible = isAdminOrManager && idx == 4;
+            btnCreateBranch.Visible = isSuperAdmin && idx == 5;
             btnReload.Visible = true;
         }
         _tabs.SelectedIndexChanged += (_, _) => UpdateTabActionButtons();
@@ -224,7 +306,40 @@ public class BranchManagementView : UserControl
         var tabServices = new TabPage("Kho Dịch vụ & Đồ uống");
         tabServices.Controls.Add(_dgvServices);
 
-        _tabs.TabPages.AddRange(new[] { tabCourts, tabPrices, tabServices });
+        _dgvCounterProducts = CreateGrid();
+        _dgvCounterProducts.Columns.Add("Id", "ID");
+        _dgvCounterProducts.Columns.Add("Code", "Mã SP");
+        _dgvCounterProducts.Columns.Add("Name", "Tên sản phẩm quầy");
+        _dgvCounterProducts.Columns.Add("Category", "Phân loại");
+        _dgvCounterProducts.Columns.Add("Unit", "ĐVT");
+        _dgvCounterProducts.Columns.Add("Price", "Giá bán (VNĐ)");
+        _dgvCounterProducts.Columns.Add("Stock", "Tồn kho");
+        var tabCounterProducts = new TabPage("Sản phẩm Quầy & Nhập kho");
+        tabCounterProducts.Controls.Add(_dgvCounterProducts);
+
+        _dgvAccounts = CreateGrid();
+        _dgvAccounts.Columns.Add("Id", "ID");
+        _dgvAccounts.Columns.Add("FullName", "Họ tên");
+        _dgvAccounts.Columns.Add("Email", "Email");
+        _dgvAccounts.Columns.Add("Phone", "SĐT");
+        _dgvAccounts.Columns.Add("Role", "Vai trò");
+        _dgvAccounts.Columns.Add("Branch", "Khu vực / Chi nhánh");
+        _dgvAccounts.Columns.Add("Status", "Trạng thái");
+        var tabAccounts = new TabPage("Tài khoản & Nhân sự");
+        tabAccounts.Controls.Add(_dgvAccounts);
+
+        _dgvBranches = CreateGrid();
+        _dgvBranches.Columns.Add("Id", "ID");
+        _dgvBranches.Columns.Add("Code", "Mã CN");
+        _dgvBranches.Columns.Add("Name", "Tên khu vực / chi nhánh");
+        _dgvBranches.Columns.Add("Address", "Địa chỉ");
+        _dgvBranches.Columns.Add("Phone", "Hotline");
+        _dgvBranches.Columns.Add("Hours", "Giờ mở cửa");
+        _dgvBranches.Columns.Add("Courts", "Số sân");
+        var tabBranches = new TabPage("Khu vực / Chi nhánh");
+        tabBranches.Controls.Add(_dgvBranches);
+
+        _tabs.TabPages.AddRange(new[] { tabCourts, tabPrices, tabServices, tabCounterProducts, tabAccounts, tabBranches });
 
         Controls.Add(_tabs);
         Controls.Add(topBar);
@@ -267,6 +382,17 @@ public class BranchManagementView : UserControl
             var services = await BranchAdminApiService.GetServicesAsync(branchId);
             PopulateServices(services);
 
+            var counterProducts = await PosApiService.GetCounterProductsAsync(branchId);
+            PopulateCounterProducts(counterProducts);
+
+            var branches = await BranchAdminApiService.GetBranchesAsync();
+            _branchesCache = branches;
+            PopulateBranches(branches);
+
+            var accounts = await BranchAdminApiService.GetManagedAccountsAsync(
+                Forms.MainForm.IsSuperAdminRole(UserSession.Role) ? null : branchId);
+            PopulateAccounts(accounts);
+
             _lblStatus.Text = $"Đã đồng bộ từ máy chủ lúc {DateTime.Now:HH:mm:ss}";
         }
         catch (Services.Network.ApiException ex)
@@ -274,6 +400,9 @@ public class BranchManagementView : UserControl
             _dgvCourts.Rows.Clear();
             _dgvPrices.Rows.Clear();
             _dgvServices.Rows.Clear();
+            _dgvCounterProducts.Rows.Clear();
+            _dgvAccounts.Rows.Clear();
+            _dgvBranches.Rows.Clear();
             _lblStatus.Text = $"⚠️ Không thể tải dữ liệu quản trị từ máy chủ (HTTP {ex.StatusCode}). Vui lòng kiểm tra Backend.";
         }
         catch
@@ -281,6 +410,9 @@ public class BranchManagementView : UserControl
             _dgvCourts.Rows.Clear();
             _dgvPrices.Rows.Clear();
             _dgvServices.Rows.Clear();
+            _dgvCounterProducts.Rows.Clear();
+            _dgvAccounts.Rows.Clear();
+            _dgvBranches.Rows.Clear();
             _lblStatus.Text = "⚠️ Không thể kết nối máy chủ WebApi. Vui lòng kiểm tra Backend.";
         }
     }
@@ -312,6 +444,33 @@ public class BranchManagementView : UserControl
         foreach (var s in services)
         {
             _dgvServices.Rows.Add(s.Id, s.Name, s.Unit, $"{s.Price:N0}", s.StockQuantity);
+        }
+    }
+
+    private void PopulateCounterProducts(List<CounterProductDto> products)
+    {
+        _dgvCounterProducts.Rows.Clear();
+        foreach (var p in products)
+        {
+            _dgvCounterProducts.Rows.Add(p.Id, p.Code, p.Name, p.Category, p.Unit, $"{p.Price:N0}", p.StockQuantity);
+        }
+    }
+
+    private void PopulateAccounts(List<ManagedAccountDto> accounts)
+    {
+        _dgvAccounts.Rows.Clear();
+        foreach (var a in accounts)
+        {
+            _dgvAccounts.Rows.Add(a.Id, a.FullName, a.Email, a.Phone, a.RoleCode, a.BranchName ?? "(Toàn hệ thống)", a.Status);
+        }
+    }
+
+    private void PopulateBranches(List<BranchDto> branches)
+    {
+        _dgvBranches.Rows.Clear();
+        foreach (var b in branches)
+        {
+            _dgvBranches.Rows.Add(b.Id, b.Code, b.Name, b.Address, b.PhoneNumber, b.OperatingHours, b.TotalCourts);
         }
     }
 
@@ -430,5 +589,249 @@ public class BranchManagementView : UserControl
         form.AcceptButton = btnOk;
         form.CancelButton = btnCancel;
         return form.ShowDialog() == DialogResult.OK ? txt.Text : null;
+    }
+
+    private async Task PromptCreateCounterProductAsync()
+    {
+        using var form = new Form
+        {
+            Text = "Admin — Tạo sản phẩm quầy mới (Tồn kho ban đầu = 0)",
+            Width = 430,
+            Height = 320,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+
+        var txtCode = new TextBox { Left = 140, Top = 18, Width = 250, PlaceholderText = "VD: TP-010 (tự sinh nếu trống)" };
+        var txtName = new TextBox { Left = 140, Top = 52, Width = 250, PlaceholderText = "VD: Nước dừa đóng lon" };
+        var cboCat = new ComboBox { Left = 140, Top = 86, Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
+        cboCat.Items.AddRange(new object[] { "Thực phẩm & Đồ uống", "Dụng cụ thể chất" });
+        cboCat.SelectedIndex = 0;
+        var txtUnit = new TextBox { Left = 140, Top = 120, Width = 250, Text = "Chai" };
+        var txtPrice = new TextBox { Left = 140, Top = 154, Width = 250, Text = "20000" };
+        var lblNote = new Label { Left = 16, Top = 192, Width = 374, ForeColor = UITheme.TextSecondary, Text = "* Tồn kho ban đầu = 0. Quản lý chi nhánh sẽ nhập kho sau." };
+
+        var btnOk = new Button { Text = "Tạo sản phẩm", Left = 200, Top = 228, Width = 100, DialogResult = DialogResult.OK };
+        var btnCancel = new Button { Text = "Hủy", Left = 306, Top = 228, Width = 84, DialogResult = DialogResult.Cancel };
+
+        form.Controls.AddRange(new Control[]
+        {
+            new Label { Left = 16, Top = 21, Text = "Mã SP:" }, txtCode,
+            new Label { Left = 16, Top = 55, Text = "Tên sản phẩm:" }, txtName,
+            new Label { Left = 16, Top = 89, Text = "Phân loại:" }, cboCat,
+            new Label { Left = 16, Top = 123, Text = "Đơn vị tính:" }, txtUnit,
+            new Label { Left = 16, Top = 157, Text = "Giá bán (VNĐ):" }, txtPrice,
+            lblNote, btnOk, btnCancel
+        });
+        form.AcceptButton = btnOk;
+        form.CancelButton = btnCancel;
+        if (form.ShowDialog() != DialogResult.OK || string.IsNullOrWhiteSpace(txtName.Text)) return;
+
+        if (!decimal.TryParse(txtPrice.Text.Replace(",", "").Replace(".", "").Trim(), out decimal price) || price < 0)
+        {
+            MessageBox.Show("Giá bán không hợp lệ.", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        try
+        {
+            int branchId = UserSession.BranchId > 0 ? UserSession.BranchId : 1;
+            await PosApiService.CreateCounterProductAsync(new CreateCounterProductRequest
+            {
+                BranchId = branchId,
+                Code = txtCode.Text.Trim(),
+                Name = txtName.Text.Trim(),
+                Category = cboCat.SelectedItem?.ToString() ?? "Thực phẩm & Đồ uống",
+                Unit = string.IsNullOrWhiteSpace(txtUnit.Text) ? "Cái" : txtUnit.Text.Trim(),
+                Price = price,
+                StockQuantity = 0
+            }, UserSession.FullName);
+
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã tạo sản phẩm '{txtName.Text.Trim()}' với tồn kho = 0.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi tạo sản phẩm: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task PromptImportCounterStockAsync()
+    {
+        if (_dgvCounterProducts.SelectedRows.Count == 0)
+        {
+            MessageBox.Show("Vui lòng chọn một sản phẩm quầy cần nhập kho.", "Chưa chọn sản phẩm", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var row = _dgvCounterProducts.SelectedRows[0];
+        if (!int.TryParse(row.Cells[0].Value?.ToString(), out int productId)) return;
+        string name = row.Cells[2].Value?.ToString() ?? "Sản phẩm";
+
+        string? input = PromptSimpleInput("Quản lý Chi nhánh — Nhập kho", $"Số lượng nhập thêm cho '{name}':", "20");
+        if (string.IsNullOrWhiteSpace(input)) return;
+        if (!int.TryParse(input.Trim(), out int addQty) || addQty <= 0)
+        {
+            MessageBox.Show("Số lượng nhập kho phải > 0.", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        try
+        {
+            var updated = await PosApiService.ImportCounterProductStockAsync(productId, addQty, UserSession.FullName);
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã nhập kho +{addQty} '{name}' (Tồn mới: {updated.StockQuantity}).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể nhập kho: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task PromptCreateAccountAsync()
+    {
+        bool isSuperAdmin = Forms.MainForm.IsSuperAdminRole(UserSession.Role);
+        using var form = new Form
+        {
+            Text = isSuperAdmin ? "Admin — Tạo tài khoản Quản lý / Nhân viên" : "Quản lý — Tạo tài khoản Nhân viên chi nhánh",
+            Width = 440,
+            Height = 350,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+
+        var txtFullName = new TextBox { Left = 140, Top = 18, Width = 260, PlaceholderText = "Nguyễn Văn A" };
+        var txtEmail = new TextBox { Left = 140, Top = 52, Width = 260, PlaceholderText = "nhanvien@sportchain.vn" };
+        var txtPhone = new TextBox { Left = 140, Top = 86, Width = 260, PlaceholderText = "09..." };
+        var txtPass = new TextBox { Left = 140, Top = 120, Width = 260, Text = "Admin@123" };
+        var cboRole = new ComboBox { Left = 140, Top = 154, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList };
+        if (isSuperAdmin)
+            cboRole.Items.AddRange(new object[] { "BRANCH_MANAGER", "STAFF" });
+        else
+            cboRole.Items.Add("STAFF");
+        cboRole.SelectedIndex = 0;
+
+        var cboBranch = new ComboBox { Left = 140, Top = 188, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList };
+        var branchList = _branchesCache.Count > 0
+            ? _branchesCache
+            : new List<BranchDto> { new() { Id = UserSession.BranchId > 0 ? UserSession.BranchId : 1, Name = UserSession.BranchName } };
+
+        int preselectIdx = 0;
+        for (int i = 0; i < branchList.Count; i++)
+        {
+            cboBranch.Items.Add($"[{branchList[i].Id}] {branchList[i].Name}");
+            if (branchList[i].Id == UserSession.BranchId) preselectIdx = i;
+        }
+        cboBranch.SelectedIndex = preselectIdx;
+        cboBranch.Enabled = isSuperAdmin;
+
+        var btnOk = new Button { Text = "Tạo tài khoản", Left = 206, Top = 250, Width = 104, DialogResult = DialogResult.OK };
+        var btnCancel = new Button { Text = "Hủy", Left = 316, Top = 250, Width = 84, DialogResult = DialogResult.Cancel };
+
+        form.Controls.AddRange(new Control[]
+        {
+            new Label { Left = 16, Top = 21, Text = "Họ tên:" }, txtFullName,
+            new Label { Left = 16, Top = 55, Text = "Email:" }, txtEmail,
+            new Label { Left = 16, Top = 89, Text = "Số điện thoại:" }, txtPhone,
+            new Label { Left = 16, Top = 123, Text = "Mật khẩu:" }, txtPass,
+            new Label { Left = 16, Top = 157, Text = "Vai trò:" }, cboRole,
+            new Label { Left = 16, Top = 191, Text = "Khu vực / CN:" }, cboBranch,
+            btnOk, btnCancel
+        });
+        form.AcceptButton = btnOk;
+        form.CancelButton = btnCancel;
+
+        if (form.ShowDialog() != DialogResult.OK) return;
+        int selectedBranchId = branchList[Math.Max(0, cboBranch.SelectedIndex)].Id;
+
+        try
+        {
+            var created = await BranchAdminApiService.CreateManagedAccountAsync(new CreateManagedAccountRequest
+            {
+                FullName = txtFullName.Text.Trim(),
+                Email = txtEmail.Text.Trim(),
+                Phone = txtPhone.Text.Trim(),
+                Password = txtPass.Text,
+                RoleCode = cboRole.SelectedItem?.ToString() ?? "STAFF",
+                BranchId = selectedBranchId
+            });
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã tạo tài khoản {created.RoleCode}: {created.FullName}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể tạo tài khoản: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task ToggleSelectedAccountAsync()
+    {
+        if (_dgvAccounts.SelectedRows.Count == 0)
+        {
+            MessageBox.Show("Vui lòng chọn một tài khoản trong bảng.", "Chưa chọn tài khoản", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var row = _dgvAccounts.SelectedRows[0];
+        if (!int.TryParse(row.Cells[0].Value?.ToString(), out int userId)) return;
+
+        try
+        {
+            await BranchAdminApiService.ToggleAccountStatusAsync(userId);
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã cập nhật trạng thái tài khoản #{userId}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể đổi trạng thái: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task PromptCreateBranchAsync()
+    {
+        using var form = new Form
+        {
+            Text = "Admin — Tạo Khu vực / Chi nhánh mới",
+            Width = 420,
+            Height = 250,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+        var txtName = new TextBox { Left = 135, Top = 18, Width = 245, PlaceholderText = "VD: Cụm Sân Đống Đa" };
+        var txtAddr = new TextBox { Left = 135, Top = 54, Width = 245, PlaceholderText = "Địa chỉ chi nhánh" };
+        var txtPhone = new TextBox { Left = 135, Top = 90, Width = 245, Text = "0988112233" };
+        var btnOk = new Button { Text = "Tạo chi nhánh", Left = 190, Top = 150, Width = 100, DialogResult = DialogResult.OK };
+        var btnCancel = new Button { Text = "Hủy", Left = 296, Top = 150, Width = 84, DialogResult = DialogResult.Cancel };
+
+        form.Controls.AddRange(new Control[]
+        {
+            new Label { Left = 16, Top = 21, Text = "Tên khu vực:" }, txtName,
+            new Label { Left = 16, Top = 57, Text = "Địa chỉ:" }, txtAddr,
+            new Label { Left = 16, Top = 93, Text = "Hotline:" }, txtPhone,
+            btnOk, btnCancel
+        });
+        form.AcceptButton = btnOk;
+        form.CancelButton = btnCancel;
+        if (form.ShowDialog() != DialogResult.OK || string.IsNullOrWhiteSpace(txtName.Text)) return;
+
+        try
+        {
+            var created = await BranchAdminApiService.CreateBranchAsync(new CreateBranchRequest
+            {
+                Name = txtName.Text.Trim(),
+                Address = txtAddr.Text.Trim(),
+                PhoneNumber = txtPhone.Text.Trim()
+            });
+            await LoadDataAsync();
+            _lblStatus.Text = $"Đã tạo khu vực mới '{created.Name}' (ID: {created.Id}).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể tạo chi nhánh: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 }
