@@ -34,6 +34,8 @@ public partial class MainForm : Form
     private ModernButton _btnNavBookings = null!;
     private ModernButton _btnNavShop = null!;
     private ModernButton _btnNavSettings = null!;
+    private ModernButton _btnFloatingAi = null!;
+    private AiAssistantDialog? _aiDialog;
     private Label _lblSidebarFooter = null!;
 
     // Header Items
@@ -109,6 +111,7 @@ public partial class MainForm : Form
         _fullMatrixData = GenerateMockData(DateTime.Today);
         ApplyCourtMatrixFilter();
         NavigateTo(0); // Mặc định mở Dashboard
+        InitializeFloatingAiButton();
         ApplyRolePermissions();
 
         KeyPreview = true;
@@ -834,4 +837,54 @@ public partial class MainForm : Form
         ApplyAdminRoleVisibility();
     }
 
+    private void InitializeFloatingAiButton()
+    {
+        float factor = DpiHelper.GetScaleFactor(this);
+        int btnWidth = DpiHelper.Scale(148, factor);
+        int btnHeight = DpiHelper.Scale(42, factor);
+        int margin = DpiHelper.Scale(20, factor);
+
+        _btnFloatingAi = new ModernButton
+        {
+            Text = "  Trợ lý AI",
+            IconChar = IconChar.Robot,
+            IconColor = Color.White,
+            IconSize = DpiHelper.Scale(16, factor),
+            BackColor = Color.FromArgb(16, 185, 129),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+            Size = new Size(btnWidth, btnHeight),
+            Location = new Point(ClientSize.Width - btnWidth - margin, ClientSize.Height - btnHeight - margin),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+            Cursor = Cursors.Hand
+        };
+
+        _btnFloatingAi.Click += (s, e) =>
+        {
+            if (_aiDialog != null && !_aiDialog.IsDisposed && _aiDialog.Visible)
+            {
+                _aiDialog.Hide();
+                return;
+            }
+
+            if (_aiDialog == null || _aiDialog.IsDisposed)
+            {
+                _aiDialog = new AiAssistantDialog
+                {
+                    StartPosition = FormStartPosition.Manual
+                };
+                _aiDialog.FormClosed += (_, _) => _aiDialog = null;
+            }
+
+            var screenPos = PointToScreen(new Point(
+                Math.Max(0, ClientSize.Width - _aiDialog.Width - margin),
+                Math.Max(0, ClientSize.Height - _aiDialog.Height - btnHeight - margin - DpiHelper.Scale(8, factor))));
+            _aiDialog.Location = screenPos;
+            _aiDialog.Show(this);
+            _aiDialog.Activate();
+        };
+
+        Controls.Add(_btnFloatingAi);
+        _btnFloatingAi.BringToFront();
+    }
 }

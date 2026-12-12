@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SportChain VN — Trợ Lý AI Đặt Sân & Dịch Vụ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      overflow-x: hidden;
+    }
+
+    .top-promo {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 24px;
+      font-weight: 600;
+    }
+
+    nav {
+      border-bottom: 1px solid #E2E8F0;
+      padding: 16px 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #FFFFFF;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand-logo {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+      color: #0F172A;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-logo span {
+      background: #10B981;
+      color: #FFFFFF;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 28px;
+      list-style: none;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: #475569;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover, .nav-links a.active {
+      color: #059669;
+      border-bottom: 2px solid #10B981;
+      padding-bottom: 4px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: #FFFFFF;
+      padding: 72px 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: 0 0 24px 24px;
+      margin-bottom: 48px;
+    }
+
+    .hero-content {
+      max-width: 640px;
+    }
+    .hero h1 {
+      font-size: 40px;
+      font-weight: 800;
+      line-height: 1.2;
+      margin-bottom: 16px;
+    }
+    .hero p {
+      font-size: 16px;
+      color: #CBD5E1;
+      line-height: 1.6;
+      margin-bottom: 28px;
+    }
+    .hero-btn {
+      background: #10B981;
+      color: #FFFFFF;
+      border: none;
+      padding: 14px 28px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .hero-btn:hover {
+      background: #059669;
+    }
+
+    .section {
+      max-width: 1200px;
+      margin: 0 auto 64px;
+      padding: 0 24px;
+    }
+    .section-header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    .section-header h2 {
+      font-size: 26px;
+      font-weight: 800;
+      color: #0F172A;
+      margin-bottom: 8px;
+    }
+    .section-header p {
+      color: #64748B;
+      font-size: 14px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 20px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover {
+      border-color: #10B981;
+      transform: translateY(-2px);
+    }
+    .card-badge {
+      display: inline-block;
+      background: #ECFDF5;
+      color: #059669;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .card h3 {
+      font-size: 17px;
+      font-weight: 700;
+      color: #0F172A;
+      margin-bottom: 8px;
+    }
+    .card .price {
+      font-size: 15px;
+      font-weight: 700;
+      color: #059669;
+      margin-bottom: 6px;
+    }
+    .card .meta {
+      font-size: 13px;
+      color: #64748B;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-promo">
+    <span>Đặt sân trực tuyến 24/7</span>
+    <span>•</span>
+    <span>Check-in QR nhanh chóng</span>
+    <span>•</span>
+    <span>Hoàn cọc linh hoạt theo quy chế</span>
+  </div>
+
+  <nav>
+    <div class="brand-logo">SPORTCHAIN <span>VN</span></div>
+    <ul class="nav-links">
+      <li><a href="#" class="active">Trang chủ</a></li>
+      <li><a href="#">Sân Bóng Đá</a></li>
+      <li><a href="#">Sân Cầu Lông</a></li>
+      <li><a href="#">Sân Pickleball</a></li>
+      <li><a href="#">Dịch vụ quầy</a></li>
+    </ul>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-content">
+      <h1>HỆ THỐNG ĐẶT SÂN & DỊCH VỤ SPORTCHAIN VN</h1>
+      <p>Tra cứu lịch sân trống theo thời gian thực tại chi nhánh Cầu Giấy & Quận 7, xem bảng giá đồ uống tại quầy và nhận tư vấn tức thì từ Trợ lý AI.</p>
+      <button class="hero-btn" onclick="document.getElementById('qf-chat-toggle')?.click()">Mở Trợ Lý AI Đặt Sân</button>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-header">
+      <h2>CỤM SÂN & DỊCH VỤ NỔI BẬT</h2>
+      <p>Dữ liệu đồng bộ trực tiếp từ SQL Server BTLtruc_quanDb</p>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-badge">Sân Bóng Đá</div>
+        <h3>Sân Bóng 5A & 7A</h3>
+        <div class="price">Từ 300.000đ / ca</div>
+        <div class="meta">Cụm Sân Cầu Giấy & Quận 7</div>
+      </div>
+      <div class="card">
+        <div class="card-badge">Sân Cầu Lông</div>
+        <h3>Sân Cầu Lông Tiêu Chuẩn</h3>
+        <div class="price">Từ 120.000đ / giờ</div>
+        <div class="meta">Thảm PVC thi đấu chuyên nghiệp</div>
+      </div>
+      <div class="card">
+        <div class="card-badge">Sân Pickleball</div>
+        <h3>Sân Pickleball VIP</h3>
+        <div class="price">Từ 180.000đ / giờ</div>
+        <div class="meta">Hỗ trợ thuê vợt & bóng tại quầy</div>
+      </div>
+      <div class="card">
+        <div class="card-badge">Quầy POS</div>
+        <h3>Nước Uống & Dụng Cụ</h3>
+        <div class="price">Từ 10.000đ</div>
+        <div class="meta">Aquafina, RedBull, Revive, Thuê vợt</div>
+      </div>
+    </div>
+  </section>
+
+  <script src="/widget.js?v=3"></script>
+</body>
+</html>
