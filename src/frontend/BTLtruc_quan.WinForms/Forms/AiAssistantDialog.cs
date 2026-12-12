@@ -204,6 +204,7 @@ namespace BTLtruc_quan.WinForms.Forms
                 bool healthy = await ChatbotApiService.CheckHealthAsync();
                 if (!IsDisposed)
                 {
+                    RefreshQuickChipsByRole(DpiHelper.GetScaleFactor(this));
                     _lblStatus.Text = healthy
                         ? $"Đã kết nối AI ({NetworkConfig.ChatbotBaseUrl}) • Role: {UserSession.Role}"
                         : $"Chưa kết nối được AI ({NetworkConfig.ChatbotBaseUrl})";
@@ -244,6 +245,7 @@ namespace BTLtruc_quan.WinForms.Forms
             {
                 Text = text,
                 AutoSize = true,
+                UseMnemonic = false,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.White,
                 ForeColor = Color.FromArgb(15, 23, 42),

@@ -152,8 +152,12 @@ async function executeToolForRole(funcName, funcArgs, userContext) {
   }
 
   switch (funcName) {
-    case 'checkAvailableSlots':
-      return await checkAvailableSlots(funcArgs);
+    case 'checkAvailableSlots': {
+      const scopedArgs = role === 'BRANCH_MANAGER'
+        ? { ...funcArgs, branchName: '', branchId: Number(userContext.branchId || 1) }
+        : funcArgs;
+      return await checkAvailableSlots(scopedArgs);
+    }
     case 'getTodayBranchBookings':
       return await getTodayBranchBookings(userContext, funcArgs);
     case 'getCounterProductStock':
@@ -188,11 +192,13 @@ async function getStaticContextPrompt(userContext) {
   }
 
   try {
+    // Quản lý chi nhánh chỉ được nạp dữ liệu của duy nhất 1 chi nhánh họ quản lý
+    const scopedBranchId = role === 'BRANCH_MANAGER' ? branchId : null;
     const [courts, prices, services, promos] = await Promise.all([
-      searchCourts({}),
-      getCourtPrices({}),
-      getServicesAndEquipment({}),
-      getActivePromotions(),
+      searchCourts({ branchId: scopedBranchId }),
+      getCourtPrices({ branchId: scopedBranchId }),
+      getServicesAndEquipment({ branchId: scopedBranchId }),
+      getActivePromotions({ branchId: scopedBranchId }),
     ]);
 
     const courtLines = (courts || []).map(c => `- ${c.court_name} (${c.court_type}) | ${c.branch_name} (${c.address}) | Trạng thái: ${c.status}`).join('\n');
@@ -335,6 +341,8 @@ async function callGroqChat(history = [], userMessage, productContext = null, us
 
   throw new Error('Đã vượt quá số lần gọi tool');
 }
+
+export { getToolsForRole, executeToolForRole };
 
 export async function processChatMessage(history = [], userMessage, productContext = null, userContext = { role: 'CUSTOMER', branchId: 1 }) {
   try {

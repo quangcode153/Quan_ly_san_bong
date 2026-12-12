@@ -44,11 +44,11 @@ builder.Services.AddHostedService<BookingNoShowWorker>();
 
 builder.Services.AddSignalR();
 
-// Cấu hình JWT Authentication & RBAC (đọc từ .env hoặc JwtSettings)
-var jwtSecret = builder.Configuration["JwtSettings:SecretKey"];
+// Cấu hình JWT Authentication & RBAC (ưu tiên đọc từ .env trước JwtSettings)
+var jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
 if (string.IsNullOrWhiteSpace(jwtSecret))
 {
-    jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+    jwtSecret = builder.Configuration["JwtSettings:SecretKey"];
 }
 if (string.IsNullOrWhiteSpace(jwtSecret))
 {

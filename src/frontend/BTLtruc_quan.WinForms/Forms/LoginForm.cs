@@ -251,7 +251,7 @@ public class LoginForm : Form
 
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await AuthApiService.LoginAsync(new LoginRequestDto
             {
                 Username = username,

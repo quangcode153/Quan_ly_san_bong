@@ -520,14 +520,18 @@ public partial class MainForm : Form
         preview.ShowDialog(this);
     }
 
-    protected override async void OnFormClosing(FormClosingEventArgs e)
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
         UserSession.OnSessionExpired -= HandleSessionExpired;
         if (_courtRealtimeClient != null)
         {
-            await _courtRealtimeClient.DisposeAsync();
+            var clientToDispose = _courtRealtimeClient;
             _courtRealtimeClient = null;
+            _ = Task.Run(async () =>
+            {
+                try { await clientToDispose.DisposeAsync(); } catch { }
+            });
         }
     }
 }

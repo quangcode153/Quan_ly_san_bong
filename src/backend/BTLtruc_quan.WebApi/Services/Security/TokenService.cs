@@ -18,10 +18,10 @@ public class TokenService : ITokenService
     {
         var configuredSecret = configuration["JwtSettings:SecretKey"];
         var envSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
-        _secretKey = !string.IsNullOrWhiteSpace(configuredSecret)
-            ? configuredSecret
-            : (!string.IsNullOrWhiteSpace(envSecret)
-                ? envSecret
+        _secretKey = !string.IsNullOrWhiteSpace(envSecret)
+            ? envSecret
+            : (!string.IsNullOrWhiteSpace(configuredSecret)
+                ? configuredSecret
                 : throw new InvalidOperationException("Thiếu cấu hình JWT_SECRET_KEY trong .env hoặc JwtSettings:SecretKey."));
 
         _issuer = configuration["JwtSettings:Issuer"]

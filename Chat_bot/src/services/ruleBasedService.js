@@ -21,6 +21,7 @@ function formatPrice(value) {
 export async function processOfflineRuleBased(userMessage = '', history = [], productContext = null, userContext = { role: 'CUSTOMER', branchId: 1 }) {
   const text = (userMessage || '').toLowerCase().trim();
   const role = userContext?.role || 'CUSTOMER';
+  const scopedBranchId = role === 'BRANCH_MANAGER' ? Number(userContext?.branchId || 1) : null;
   const toolsUsed = [];
 
   if (!text) {
@@ -91,7 +92,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
 
   // 1. Hỏi mã giảm giá / khuyến mãi
   if (/(khuyến mãi|giảm giá|voucher|ưu đãi|mã giảm)/i.test(text)) {
-    const promos = await getActivePromotions();
+    const promos = await getActivePromotions({ branchId: scopedBranchId });
     toolsUsed.push('getActivePromotions');
     if (!promos || promos.length === 0) {
       return {
@@ -110,7 +111,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
 
   // 2. Hỏi giờ trống / đặt sân
   if (/(trống|giờ|lịch|slot|đặt sân|hôm nay|ngày mai)/i.test(text)) {
-    const slots = await checkAvailableSlots({});
+    const slots = await checkAvailableSlots({ branchId: scopedBranchId });
     toolsUsed.push('checkAvailableSlots');
     if (!slots || slots.length === 0) {
       return {
@@ -129,7 +130,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
 
   // 3. Hỏi giá thuê sân
   if (/(giá|bao nhiêu|bảng giá|tiền|phí)/i.test(text)) {
-    const prices = await getCourtPrices({});
+    const prices = await getCourtPrices({ branchId: scopedBranchId });
     toolsUsed.push('getCourtPrices');
     if (!prices || prices.length === 0) {
       return {
@@ -148,7 +149,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
 
   // 4. Hỏi dịch vụ đi kèm
   if (/(dịch vụ|nước|khăn|trọng tài|dụng cụ|vợt|bóng)/i.test(text)) {
-    const services = await getServicesAndEquipment({});
+    const services = await getServicesAndEquipment({ branchId: scopedBranchId });
     toolsUsed.push('getServicesAndEquipment');
     if (!services || services.length === 0) {
       return {
@@ -166,7 +167,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
   }
 
   // 5. Mặc định: tìm sân theo từ khóa
-  const courts = await searchCourts({ keyword: text });
+  const courts = await searchCourts({ keyword: text, branchId: scopedBranchId });
   toolsUsed.push('searchCourts');
   if (courts && courts.length > 0) {
     const lines = courts.slice(0, 8).map(c => `- ${c.court_name} (${c.court_type}) - ${c.branch_name}, ${c.address}`);

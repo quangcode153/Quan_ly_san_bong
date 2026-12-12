@@ -3,10 +3,11 @@ import { executeQuery } from '../config/db.js';
 /**
  * Tìm kiếm sân thể thao theo từ khóa, chi nhánh hoặc loại sân
  */
-export async function searchCourts({ keyword = '', branchName = '', courtType = '' } = {}) {
+export async function searchCourts({ keyword = '', branchName = '', courtType = '', branchId = null } = {}) {
   const kw = `%${keyword.trim()}%`;
   const br = `%${branchName.trim()}%`;
   const ct = `%${courtType.trim()}%`;
+  const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
 
   const sql = `
     SELECT TOP 15
@@ -28,6 +29,7 @@ export async function searchCourts({ keyword = '', branchName = '', courtType = 
     WHERE c.deleted_at IS NULL
       AND b.deleted_at IS NULL
       AND ct.deleted_at IS NULL
+      ${branchIdClause}
       AND (c.name LIKE @kw OR ct.name LIKE @kw OR b.name LIKE @kw OR b.district LIKE @kw OR @kw = '%%')
       AND (b.name LIKE @br OR b.district LIKE @br OR @br = '%%')
       AND (ct.name LIKE @ct OR @ct = '%%')
@@ -40,10 +42,11 @@ export async function searchCourts({ keyword = '', branchName = '', courtType = 
 /**
  * Tra cứu bảng giá thuê sân theo tên sân, chi nhánh hoặc loại sân
  */
-export async function getCourtPrices({ courtName = '', branchName = '', courtType = '' } = {}) {
+export async function getCourtPrices({ courtName = '', branchName = '', courtType = '', branchId = null } = {}) {
   const cn = `%${courtName.trim()}%`;
   const br = `%${branchName.trim()}%`;
   const ct = `%${courtType.trim()}%`;
+  const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
 
   const sql = `
     SELECT TOP 20
@@ -60,6 +63,7 @@ export async function getCourtPrices({ courtName = '', branchName = '', courtTyp
     LEFT JOIN courts c ON pr.court_id = c.id
     LEFT JOIN court_types ct ON pr.court_type_id = ct.id
     WHERE b.deleted_at IS NULL
+      ${branchIdClause}
       AND (pr.valid_to IS NULL OR pr.valid_to >= CAST(GETDATE() AS date))
       AND (c.name LIKE @cn OR @cn = '%%')
       AND (b.name LIKE @br OR @br = '%%')
@@ -73,12 +77,13 @@ export async function getCourtPrices({ courtName = '', branchName = '', courtTyp
 /**
  * Kiểm tra khung giờ còn trống theo ngày (YYYY-MM-DD), chi nhánh, loại sân
  */
-export async function checkAvailableSlots({ date = '', branchName = '', courtType = '' } = {}) {
+export async function checkAvailableSlots({ date = '', branchName = '', courtType = '', branchId = null } = {}) {
   const targetDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
     ? date.trim()
     : new Date().toISOString().slice(0, 10);
   const br = `%${branchName.trim()}%`;
   const ct = `%${courtType.trim()}%`;
+  const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
 
   const sql = `
     SELECT TOP 25
@@ -96,6 +101,7 @@ export async function checkAvailableSlots({ date = '', branchName = '', courtTyp
     WHERE c.deleted_at IS NULL
       AND b.deleted_at IS NULL
       AND c.status = 'active'
+      ${branchIdClause}
       AND (b.name LIKE @br OR b.district LIKE @br OR @br = '%%')
       AND (ct.name LIKE @ct OR @ct = '%%')
       AND NOT EXISTS (
@@ -115,8 +121,9 @@ export async function checkAvailableSlots({ date = '', branchName = '', courtTyp
 /**
  * Lấy danh sách dịch vụ đi kèm và dụng cụ cho thuê
  */
-export async function getServicesAndEquipment({ branchName = '' } = {}) {
+export async function getServicesAndEquipment({ branchName = '', branchId = null } = {}) {
   const br = `%${branchName.trim()}%`;
+  const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
 
   const servicesSql = `
     SELECT TOP 30 * FROM (
@@ -130,6 +137,7 @@ export async function getServicesAndEquipment({ branchName = '' } = {}) {
       INNER JOIN branches b ON s.branch_id = b.id
       WHERE s.deleted_at IS NULL
         AND s.is_active = 1
+        ${branchIdClause}
         AND (b.name LIKE @br OR @br = '%%')
       UNION ALL
       SELECT
@@ -143,6 +151,7 @@ export async function getServicesAndEquipment({ branchName = '' } = {}) {
       WHERE cp.deleted_at IS NULL
         AND cp.is_active = 1
         AND cp.stock_qty > 0
+        ${branchIdClause}
         AND (b.name LIKE @br OR @br = '%%')
     ) AS combined
     ORDER BY branch_name, name
@@ -154,7 +163,8 @@ export async function getServicesAndEquipment({ branchName = '' } = {}) {
 /**
  * Lấy danh sách mã giảm giá (vouchers) đang hoạt động
  */
-export async function getActivePromotions() {
+export async function getActivePromotions({ branchId = null } = {}) {
+  const branchIdClause = branchId ? `AND (v.branch_id IS NULL OR v.branch_id = ${Number(branchId)})` : '';
   const sql = `
     SELECT TOP 10
       v.code,
@@ -168,6 +178,7 @@ export async function getActivePromotions() {
     FROM vouchers v
     LEFT JOIN branches b ON v.branch_id = b.id
     WHERE v.is_active = 1
+      ${branchIdClause}
       AND (v.valid_from IS NULL OR v.valid_from <= GETDATE())
       AND (v.valid_to IS NULL OR v.valid_to >= GETDATE())
       AND (v.usage_limit IS NULL OR v.used_count < v.usage_limit)
