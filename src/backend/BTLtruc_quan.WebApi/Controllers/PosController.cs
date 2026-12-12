@@ -284,5 +284,21 @@ public class PosController : ControllerBase
         var summary = await _posService.GetProductAndCashFlowAnalyticsAsync(role, callerBranchId, branchId, days, cancellationToken);
         return Ok(ApiResponse<CashFlowSummaryDto>.Ok(summary));
     }
+
+    /// <summary>
+    /// Tổng quan Dashboard toàn bộ các chi nhánh hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường
+    /// </summary>
+    [HttpGet("analytics/dashboard-overview")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
+    public async Task<ActionResult<ApiResponse<DashboardOverviewDto>>> GetDashboardOverview(
+        [FromQuery] int? branchId,
+        [FromQuery] int days = 7,
+        CancellationToken cancellationToken = default)
+    {
+        var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "STAFF";
+        int? callerBranchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
+        var overview = await _posService.GetDashboardOverviewAsync(role, callerBranchId, branchId, days, cancellationToken);
+        return Ok(ApiResponse<DashboardOverviewDto>.Ok(overview));
+    }
 }
 

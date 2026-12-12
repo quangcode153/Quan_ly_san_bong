@@ -103,5 +103,16 @@ public class PosApiService : BaseApiClient
             url += $"&branchId={branchId.Value}";
         return await GetAsync<CashFlowSummaryDto>(url, cancellationToken);
     }
+
+    /// <summary>
+    /// Lấy tổng quan Dashboard toàn chuỗi hoặc theo 1 chi nhánh kèm dữ liệu biểu đồ cột - đường
+    /// </summary>
+    public static async Task<DashboardOverviewDto> GetDashboardOverviewAsync(int? branchId = null, int days = 7, CancellationToken cancellationToken = default)
+    {
+        string url = $"pos/analytics/dashboard-overview?days={days}";
+        if (branchId.HasValue && branchId.Value > 0)
+            url += $"&branchId={branchId.Value}";
+        return await GetAsync<DashboardOverviewDto>(url, cancellationToken);
+    }
 }
 

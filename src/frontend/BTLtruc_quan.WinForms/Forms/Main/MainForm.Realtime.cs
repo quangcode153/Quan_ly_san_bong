@@ -21,8 +21,11 @@ public partial class MainForm : Form
     {
         base.OnShown(e);
         await CheckBackendHealthAsync();
-        await LoadMatrixDataAsync();
-        await InitializeRealtimeAsync();
+        await Task.WhenAll(
+            LoadMatrixDataAsync(),
+            LoadDashboardOverviewAsync(),
+            InitializeRealtimeAsync()
+        );
     }
 
     private async Task CheckBackendHealthAsync()

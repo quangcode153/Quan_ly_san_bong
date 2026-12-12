@@ -403,8 +403,11 @@ public partial class MainForm : Form
         _btnRefresh.Click += async (s, e) =>
         {
             await CheckBackendHealthAsync();
-            await LoadMatrixDataAsync();
-            await LoadBookingsDataAsync();
+            await Task.WhenAll(
+                LoadMatrixDataAsync(),
+                LoadBookingsDataAsync(),
+                LoadDashboardOverviewAsync()
+            );
             MessageBox.Show("Dữ liệu ca sân và thống kê vừa được đồng bộ thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
 

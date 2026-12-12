@@ -67,5 +67,10 @@ public interface IPosService
     /// Thống kê doanh thu từng mặt hàng quầy, số lượng đã bán và dòng tiền (Tiền mặt / Chuyển khoản)
     /// </summary>
     Task<CashFlowSummaryDto> GetProductAndCashFlowAnalyticsAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 30, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tổng quan Dashboard toàn chuỗi hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường theo ngày
+    /// </summary>
+    Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, CancellationToken cancellationToken = default);
 }
 

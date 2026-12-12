@@ -4,6 +4,7 @@ using BTLtruc_quan.Shared.Enums;
 using BTLtruc_quan.WinForms.Controls.Badges;
 using BTLtruc_quan.WinForms.Controls.Buttons;
 using BTLtruc_quan.WinForms.Controls.Cards;
+using BTLtruc_quan.WinForms.Controls.Charts;
 using BTLtruc_quan.WinForms.Controls.Common;
 using BTLtruc_quan.WinForms.Controls.Grids;
 using BTLtruc_quan.WinForms.Controls.Inputs;
@@ -28,6 +29,16 @@ public partial class MainForm : Form
     private Label _lblSummaryTitle = null!;
     private FlowLayoutPanel _summaryFlow = null!;
 
+    // All-Branch Scope, Search & Combo Chart Controls
+    private Panel _pnlDashFilterBar = null!;
+    private ComboBox _cboDashBranchFilter = null!;
+    private SearchTextBox _txtDashBranchSearch = null!;
+    private ComboBox _cboDashDays = null!;
+    private RevenueComboChartControl _comboChart = null!;
+    private DashboardOverviewDto? _dashboardOverview;
+    private List<DashboardBranchItemDto> _allBranchesForDash = new();
+    private bool _isPopulatingDashBranches = false;
+
     private void BuildDashboardPage(float factor)
     {
         _pnlDashboardView = new Panel
@@ -37,6 +48,88 @@ public partial class MainForm : Form
             BackColor = UITheme.LightBackground,
             Padding = new Padding(DpiHelper.Scale(24, factor))
         };
+
+        // 0. Thanh chọn Toàn bộ / Từng chi nhánh + Tìm kiếm chi nhánh + Khoảng ngày
+        _pnlDashFilterBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(52, factor),
+            BackColor = Color.White,
+            Padding = new Padding(DpiHelper.Scale(14, factor), DpiHelper.Scale(9, factor), DpiHelper.Scale(14, factor), DpiHelper.Scale(9, factor)),
+            Margin = new Padding(0, 0, 0, DpiHelper.Scale(14, factor))
+        };
+        _pnlDashFilterBar.Paint += (s, e) =>
+        {
+            using var borderPen = new Pen(UITheme.BorderColor, 1f);
+            e.Graphics.DrawRectangle(borderPen, 0, 0, _pnlDashFilterBar.Width - 1, _pnlDashFilterBar.Height - 1);
+        };
+
+        var dashFilterFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.Transparent
+        };
+
+        var lblScope = new Label
+        {
+            Text = "🏢 Phạm vi thống kê:",
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
+            ForeColor = UITheme.TextPrimary,
+            AutoSize = true,
+            Margin = new Padding(0, DpiHelper.Scale(6, factor), DpiHelper.Scale(8, factor), 0),
+            UseMnemonic = false
+        };
+
+        _cboDashBranchFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 9f),
+            Width = DpiHelper.Scale(250, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(12, factor), 0)
+        };
+        _cboDashBranchFilter.Items.Add("🌐 Toàn bộ các chi nhánh");
+        _cboDashBranchFilter.SelectedIndex = 0;
+        _cboDashBranchFilter.SelectedIndexChanged += async (s, e) =>
+        {
+            if (!_isPopulatingDashBranches)
+                await LoadDashboardOverviewAsync();
+        };
+
+        _txtDashBranchSearch = new SearchTextBox
+        {
+            PlaceholderText = "Tìm tên chi nhánh...",
+            Size = new Size(DpiHelper.Scale(210, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(12, factor), 0)
+        };
+        _txtDashBranchSearch.TextChanged += (s, e) => FilterDashboardBranchListAndSummary();
+
+        var lblDays = new Label
+        {
+            Text = "Biểu đồ:",
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
+            ForeColor = UITheme.TextPrimary,
+            AutoSize = true,
+            Margin = new Padding(0, DpiHelper.Scale(6, factor), DpiHelper.Scale(6, factor), 0)
+        };
+
+        _cboDashDays = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 9f),
+            Width = DpiHelper.Scale(110, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), 0, 0)
+        };
+        _cboDashDays.Items.AddRange(new object[] { "7 ngày", "14 ngày", "30 ngày" });
+        _cboDashDays.SelectedIndex = 0;
+        _cboDashDays.SelectedIndexChanged += async (s, e) => await LoadDashboardOverviewAsync();
+
+        dashFilterFlow.Controls.AddRange(new Control[] { lblScope, _cboDashBranchFilter, _txtDashBranchSearch, lblDays, _cboDashDays });
+        _pnlDashFilterBar.Controls.Add(dashFilterFlow);
+
+        var spacerAfterFilter = new Panel { Dock = DockStyle.Top, Height = DpiHelper.Scale(12, factor), BackColor = Color.Transparent };
 
         // 4 Thẻ MetricCard hàng ngang
         int cardHeight = DpiHelper.Scale(110, factor);
@@ -303,15 +396,203 @@ public partial class MainForm : Form
         summaryCard.Controls.Add(_summaryFlow);
         summaryCard.Controls.Add(_lblSummaryTitle);
 
-        // Ghép các khối vào Dashboard Panel
+        // KHU VỰC BIỂU ĐỒ CỘT - ĐƯỜNG (DOANH THU & TỶ LỆ LẤP ĐẦY)
+        var chartCard = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(290, factor),
+            BackColor = Color.White,
+            Padding = new Padding(DpiHelper.Scale(18, factor)),
+            Margin = new Padding(0, DpiHelper.Scale(16, factor), 0, 0)
+        };
+        chartCard.Paint += (s, e) =>
+        {
+            using var borderPen = new Pen(UITheme.BorderColor, 1f);
+            e.Graphics.DrawRectangle(borderPen, 0, 0, chartCard.Width - 1, chartCard.Height - 1);
+        };
+
+        var lblChartTitle = new Label
+        {
+            Text = "📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NGÀY",
+            ForeColor = UITheme.TextSecondary,
+            Font = new Font("Segoe UI", Math.Max(8.5f, 9.5f * factor), FontStyle.Bold),
+            Dock = DockStyle.Top,
+            Height = DpiHelper.Scale(26, factor)
+        };
+
+        _comboChart = new RevenueComboChartControl
+        {
+            Dock = DockStyle.Fill
+        };
+        chartCard.Controls.Add(_comboChart);
+        chartCard.Controls.Add(lblChartTitle);
+
+        // Ghép các khối vào Dashboard Panel (Dock=Top xếp theo thứ tự Add ngược từ dưới lên)
         _pnlDashboardView.Controls.Add(summaryCard);
+        _pnlDashboardView.Controls.Add(chartCard);
         _pnlDashboardView.Controls.Add(quickActionsCard);
         _pnlDashboardView.Controls.Add(metricsTable);
+        _pnlDashboardView.Controls.Add(spacerAfterFilter);
+        _pnlDashboardView.Controls.Add(_pnlDashFilterBar);
     }
 
     private void ApplyDashboardRoleLayout()
     {
+        bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
+        if (_cboDashBranchFilter != null) _cboDashBranchFilter.Enabled = isSuperAdmin;
+        if (_txtDashBranchSearch != null) _txtDashBranchSearch.Visible = isSuperAdmin;
         RefreshDashboardMetrics();
+    }
+
+    private async Task LoadDashboardOverviewAsync()
+    {
+        if (IsCustomerRole(UserSession.Role)) return;
+        try
+        {
+            bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
+            int? reqBranchId = null;
+            if (!isSuperAdmin)
+            {
+                reqBranchId = UserSession.BranchId > 0 ? UserSession.BranchId : 1;
+            }
+            else if (_cboDashBranchFilter != null && _cboDashBranchFilter.SelectedIndex > 0)
+            {
+                var selectedText = _cboDashBranchFilter.SelectedItem?.ToString() ?? "";
+                var matched = _allBranchesForDash.FirstOrDefault(b => selectedText.StartsWith($"[{b.BranchId}]"));
+                if (matched != null) reqBranchId = matched.BranchId;
+            }
+
+            int days = _cboDashDays?.SelectedIndex switch { 1 => 14, 2 => 30, _ => 7 };
+            var overview = await PosApiService.GetDashboardOverviewAsync(reqBranchId, days);
+            if (IsDisposed || Disposing) return;
+
+            _dashboardOverview = overview;
+            if (isSuperAdmin && (!reqBranchId.HasValue || _allBranchesForDash.Count == 0))
+            {
+                if (!reqBranchId.HasValue && overview.Branches.Count > 0)
+                    _allBranchesForDash = overview.Branches;
+                PopulateDashboardBranchFilter(reqBranchId);
+            }
+
+            ApplyDashboardOverviewToUi(overview);
+        }
+        catch
+        {
+            // Fallback giữ dữ liệu ma trận local nếu backend offline
+            RefreshDashboardMetrics();
+        }
+    }
+
+    private void PopulateDashboardBranchFilter(int? selectedBranchId)
+    {
+        if (_cboDashBranchFilter == null) return;
+        string kw = _txtDashBranchSearch?.Text?.Trim() ?? string.Empty;
+        var filtered = _allBranchesForDash
+            .Where(b => string.IsNullOrEmpty(kw) || b.BranchName.Contains(kw, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        _isPopulatingDashBranches = true;
+        _cboDashBranchFilter.Items.Clear();
+        _cboDashBranchFilter.Items.Add("🌐 Toàn bộ các chi nhánh");
+        int selIdx = 0;
+        foreach (var b in filtered)
+        {
+            _cboDashBranchFilter.Items.Add($"[{b.BranchId}] {b.BranchName}");
+            if (selectedBranchId.HasValue && b.BranchId == selectedBranchId.Value)
+                selIdx = _cboDashBranchFilter.Items.Count - 1;
+        }
+        _cboDashBranchFilter.SelectedIndex = selIdx;
+        _isPopulatingDashBranches = false;
+    }
+
+    private void FilterDashboardBranchListAndSummary()
+    {
+        int? currentBranchId = null;
+        if (_cboDashBranchFilter != null && _cboDashBranchFilter.SelectedIndex > 0)
+        {
+            var txt = _cboDashBranchFilter.SelectedItem?.ToString() ?? "";
+            currentBranchId = _allBranchesForDash.FirstOrDefault(b => txt.StartsWith($"[{b.BranchId}]"))?.BranchId;
+        }
+        PopulateDashboardBranchFilter(currentBranchId);
+        if (_dashboardOverview != null && !currentBranchId.HasValue && IsSuperAdminRole(UserSession.Role))
+        {
+            RenderAllBranchesSummary(_dashboardOverview);
+        }
+    }
+
+    private void ApplyDashboardOverviewToUi(DashboardOverviewDto overview)
+    {
+        if (_cardActiveCourts == null) return;
+        int activePct = overview.TotalCourts > 0 ? (int)Math.Round(overview.ActiveCourts * 100.0 / overview.TotalCourts) : 0;
+        _cardActiveCourts.Value = $"{overview.ActiveCourts} / {overview.TotalCourts} Sân";
+        _cardActiveCourts.TrendText = $"{activePct}% sẵn sàng • {overview.MaintenanceCourts} bảo trì ({overview.TotalBranches} CN)";
+        _cardPending.Value = $"{overview.PendingCount} ca";
+        _cardOccupancy.Value = $"{overview.OccupancyPercent:0.#}%";
+        _cardOccupancy.TrendText = $"{overview.InUseOrConfirmedSlots}/{overview.TotalSlots} ca đã đặt hôm nay";
+
+        bool isStaff = UserSession.Role.Equals("Staff", StringComparison.OrdinalIgnoreCase) ||
+                       UserSession.Role.Equals("Receptionist", StringComparison.OrdinalIgnoreCase);
+        if (isStaff)
+        {
+            _cardRevenue.Title = "CA ĐÃ CHECK-IN / ĐANG ĐÁ";
+            _cardRevenue.Value = $"{overview.InUseOrConfirmedSlots} ca";
+            _cardRevenue.TrendText = overview.ScopeLabel;
+            _cardRevenue.Icon = IconChar.CircleCheck;
+        }
+        else
+        {
+            _cardRevenue.Title = overview.TotalBranches > 1 ? "DOANH THU TOÀN HỆ THỐNG" : "DOANH THU CHI NHÁNH";
+            _cardRevenue.Value = $"{overview.TotalRevenue:N0} đ";
+            _cardRevenue.TrendText = overview.ScopeLabel;
+            _cardRevenue.Icon = IconChar.Coins;
+        }
+
+        _comboChart?.SetData(overview.DailyTrend);
+
+        if (overview.TotalBranches > 1)
+            RenderAllBranchesSummary(overview);
+        else
+            RefreshDashboardCourtSummaries();
+    }
+
+    private void RenderAllBranchesSummary(DashboardOverviewDto overview)
+    {
+        if (_lblSummaryTitle == null || _summaryFlow == null) return;
+        float factor = DpiHelper.GetScaleFactor(this);
+        string kw = _txtDashBranchSearch?.Text?.Trim() ?? string.Empty;
+        var list = overview.Branches
+            .Where(b => string.IsNullOrEmpty(kw) || b.BranchName.Contains(kw, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        _lblSummaryTitle.Text = $"TỔNG HỢP THEO TỪNG CHI NHÁNH ({list.Count}/{overview.Branches.Count} CHI NHÁNH)";
+        _summaryFlow.SuspendLayout();
+        _summaryFlow.Controls.Clear();
+
+        foreach (var br in list)
+        {
+            int rowWidth = Math.Max(300, _summaryFlow.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8);
+            var rowPanel = new Panel
+            {
+                Size = new Size(rowWidth, DpiHelper.Scale(34, factor)),
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, 0, 0, DpiHelper.Scale(4, factor))
+            };
+            var badge = new StatusBadge { Size = new Size(DpiHelper.Scale(92, factor), DpiHelper.Scale(24, factor)), Location = new Point(0, 2), ShowDot = true };
+            badge.SetStatus(br.OccupancyPercent > 0 ? "Confirmed" : "Available", $"CN #{br.BranchId}");
+
+            var lbl = new Label
+            {
+                Text = $"{br.BranchName}  •  Sân: {br.ActiveCourts}/{br.TotalCourts}  •  Đơn hôm nay: {br.TotalBookingsToday} (Chờ cọc: {br.PendingBookingsToday})  •  Lấp đầy: {br.OccupancyPercent:0.#}%  •  Doanh thu: {br.Revenue:N0} đ",
+                Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor)),
+                ForeColor = UITheme.TextPrimary,
+                Location = new Point(DpiHelper.Scale(102, factor), 4),
+                AutoSize = true
+            };
+            rowPanel.Controls.Add(badge);
+            rowPanel.Controls.Add(lbl);
+            _summaryFlow.Controls.Add(rowPanel);
+        }
+        _summaryFlow.ResumeLayout();
     }
 
     private void RefreshDashboardMetrics()

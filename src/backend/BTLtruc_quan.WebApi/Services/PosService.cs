@@ -922,4 +922,133 @@ public class PosService : IPosService
             ProductBreakdown = breakdown
         };
     }
+
+    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, CancellationToken cancellationToken = default)
+    {
+        bool isAdmin = string.Equals(callerRole, "ADMIN", StringComparison.OrdinalIgnoreCase);
+        bool isStaff = string.Equals(callerRole, "STAFF", StringComparison.OrdinalIgnoreCase);
+        long? effectiveBranchId = isAdmin
+            ? (requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null)
+            : (callerBranchId ?? 1);
+
+        int safeDays = days is 7 or 14 or 30 ? days : 7;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var startDate = today.AddDays(-(safeDays - 1));
+        var startUtc = startDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+        var branchesQuery = _context.Branches.Where(b => b.DeletedAt == null);
+        if (effectiveBranchId.HasValue)
+            branchesQuery = branchesQuery.Where(b => b.Id == effectiveBranchId.Value);
+        var branches = await branchesQuery.OrderBy(b => b.Id).ToListAsync(cancellationToken);
+        var branchIds = branches.Select(b => b.Id).ToList();
+
+        var courts = await _context.Courts
+            .Where(c => c.DeletedAt == null && branchIds.Contains(c.BranchId))
+            .ToListAsync(cancellationToken);
+
+        var timeSlots = await _context.TimeSlots
+            .Where(ts => ts.IsActive && branchIds.Contains(ts.BranchId))
+            .ToListAsync(cancellationToken);
+
+        var bookings = await _context.Bookings
+            .Include(b => b.Slots)
+            .Where(b => branchIds.Contains(b.BranchId) && b.PlayDate >= startDate && b.PlayDate <= today)
+            .ToListAsync(cancellationToken);
+
+        var invoices = isStaff
+            ? new List<Invoice>()
+            : await _context.Invoices
+                .Where(i => branchIds.Contains(i.BranchId) && i.IssuedAt >= startUtc)
+                .ToListAsync(cancellationToken);
+
+        var branchItems = new List<DashboardBranchItemDto>();
+        foreach (var br in branches)
+        {
+            var brCourts = courts.Where(c => c.BranchId == br.Id).ToList();
+            int maint = brCourts.Count(c => c.Status == CourtStatus.Maintenance);
+            int active = Math.Max(0, brCourts.Count - maint);
+            int brSlotPerDay = timeSlots.Count(ts => ts.BranchId == br.Id);
+            int brCapacityToday = active * Math.Max(1, brSlotPerDay);
+
+            var brBookingsToday = bookings.Where(b => b.BranchId == br.Id && b.PlayDate == today).ToList();
+            int pendingToday = brBookingsToday.Count(b => b.Status == BookingStatus.Holding);
+            int occupiedToday = brBookingsToday
+                .Where(b => b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired && b.Status != BookingStatus.NoShow)
+                .Sum(b => Math.Max(1, b.Slots.Count));
+
+            double brOcc = brCapacityToday > 0 ? Math.Round(Math.Min(100.0, occupiedToday * 100.0 / brCapacityToday), 1) : 0;
+            decimal brRev = isStaff ? 0m : (invoices.Where(i => i.BranchId == br.Id).Sum(i => i.TotalAmount)
+                + brBookingsToday.Where(b => b.Status != BookingStatus.Cancelled && !invoices.Any(inv => inv.BookingId == b.Id)).Sum(b => b.TotalAmount));
+
+            branchItems.Add(new DashboardBranchItemDto
+            {
+                BranchId = (int)br.Id,
+                BranchName = br.Name,
+                TotalCourts = brCourts.Count,
+                ActiveCourts = active,
+                MaintenanceCourts = maint,
+                TotalBookingsToday = brBookingsToday.Count(b => b.Status != BookingStatus.Cancelled),
+                PendingBookingsToday = pendingToday,
+                OccupancyPercent = brOcc,
+                Revenue = brRev
+            });
+        }
+
+        int totalActiveCourts = branchItems.Sum(b => b.ActiveCourts);
+        int totalSlotsPerDay = branches.Sum(br =>
+        {
+            int act = branchItems.First(x => x.BranchId == br.Id).ActiveCourts;
+            int tsCount = timeSlots.Count(ts => ts.BranchId == br.Id);
+            return act * Math.Max(1, tsCount);
+        });
+
+        var dailyTrend = new List<DashboardTrendPointDto>();
+        for (int i = 0; i < safeDays; i++)
+        {
+            var d = startDate.AddDays(i);
+            var dayBookings = bookings.Where(b => b.PlayDate == d && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+            int daySlots = dayBookings.Sum(b => Math.Max(1, b.Slots.Count));
+            double dayOcc = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, daySlots * 100.0 / totalSlotsPerDay), 1) : 0;
+
+            decimal dayRev = 0m;
+            if (!isStaff)
+            {
+                var dStart = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+                var dEnd = dStart.AddDays(1);
+                var dayInv = invoices.Where(inv => inv.IssuedAt >= dStart && inv.IssuedAt < dEnd).ToList();
+                dayRev = dayInv.Sum(inv => inv.TotalAmount)
+                    + dayBookings.Where(b => !dayInv.Any(inv => inv.BookingId == b.Id)).Sum(b => b.PaidAmount > 0 ? b.PaidAmount : b.TotalAmount);
+            }
+
+            dailyTrend.Add(new DashboardTrendPointDto
+            {
+                Label = d.ToString("dd/MM"),
+                Revenue = dayRev,
+                BookingCount = dayBookings.Count,
+                OccupancyPercent = dayOcc
+            });
+        }
+
+        int todayOccupied = bookings
+            .Where(b => b.PlayDate == today && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired && b.Status != BookingStatus.NoShow)
+            .Sum(b => Math.Max(1, b.Slots.Count));
+
+        return new DashboardOverviewDto
+        {
+            ScopeLabel = effectiveBranchId.HasValue
+                ? (branches.FirstOrDefault()?.Name ?? $"Chi nhánh #{effectiveBranchId}")
+                : $"Toàn hệ thống ({branches.Count} chi nhánh)",
+            TotalBranches = branches.Count,
+            TotalCourts = branchItems.Sum(b => b.TotalCourts),
+            ActiveCourts = totalActiveCourts,
+            MaintenanceCourts = branchItems.Sum(b => b.MaintenanceCourts),
+            TotalRevenue = branchItems.Sum(b => b.Revenue),
+            PendingCount = branchItems.Sum(b => b.PendingBookingsToday),
+            InUseOrConfirmedSlots = todayOccupied,
+            TotalSlots = totalSlotsPerDay,
+            OccupancyPercent = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, todayOccupied * 100.0 / totalSlotsPerDay), 1) : 0,
+            Branches = branchItems,
+            DailyTrend = dailyTrend
+        };
+    }
 }
