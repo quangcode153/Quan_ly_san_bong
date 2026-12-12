@@ -5,21 +5,85 @@ import {
   getServicesAndEquipment,
   getActivePromotions,
 } from './inventoryService.js';
+import {
+  getRevenueSummary,
+  getCounterProductStock,
+  getTodayBranchBookings,
+} from './analyticsService.js';
 
 function formatPrice(value) {
   return Number(value || 0).toLocaleString('vi-VN') + 'đ';
 }
 
 /**
- * Tầng 2: Rule-Based Offline Engine dự phòng cho hệ thống đặt sân thể thao
+ * Tầng 2: Rule-Based Offline Engine dự phòng — tuân thủ phân quyền Role giống Tầng 1
  */
-export async function processOfflineRuleBased(userMessage = '', history = [], productContext = null) {
+export async function processOfflineRuleBased(userMessage = '', history = [], productContext = null, userContext = { role: 'CUSTOMER', branchId: 1 }) {
   const text = (userMessage || '').toLowerCase().trim();
+  const role = userContext?.role || 'CUSTOMER';
   const toolsUsed = [];
 
   if (!text) {
     return {
       reply: 'Dạ, quý khách cần tìm sân thể thao, kiểm tra giờ trống hay xem bảng giá ạ?',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 0. Chặn câu hỏi nhạy cảm (Doanh thu / Lợi nhuận / Audit Log) theo Role
+  if (/(doanh thu|doanh số|lợi nhuận|tổng thu|báo cáo tài chính|audit|nhật ký)/i.test(text)) {
+    if (role !== 'ADMIN' && role !== 'BRANCH_MANAGER') {
+      return {
+        reply: 'Dạ, số liệu doanh thu và nhật ký hệ thống thuộc phạm vi Quản lý/Admin. Tài khoản hiện tại không có quyền truy cập thông tin này ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline (RBAC Guard)',
+      };
+    }
+
+    const period = /(tháng|month)/i.test(text) ? 'month' : 'today';
+    const rows = await getRevenueSummary(userContext, { period });
+    toolsUsed.push('getRevenueSummary');
+    if (!rows || rows.length === 0) {
+      return {
+        reply: `Chưa có hóa đơn phát sinh trong ${period === 'month' ? 'tháng này' : 'hôm nay'} (0đ).`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = rows.map(r => `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Sân: ${formatPrice(r.total_court_fee)} | Thực phẩm/Dụng cụ: ${formatPrice(r.total_supplement_amount)} | Tổng: ${formatPrice(r.total_revenue)}`);
+    return {
+      reply: `Báo cáo doanh thu ${period === 'month' ? 'tháng này' : 'hôm nay'}:\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 0b. Kiểm tra tồn kho / ca đặt hôm nay (chỉ Staff/Manager/Admin)
+  if (/(tồn kho|còn bao nhiêu|sắp hết hàng)/i.test(text)) {
+    if (role === 'CUSTOMER') {
+      return {
+        reply: 'Dạ, thông tin tồn kho chi tiết là dữ liệu nội bộ. Quý khách chỉ cần cho em biết món muốn mua tại quầy để em báo giá niêm yết ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline (RBAC Guard)',
+      };
+    }
+    const stock = await getCounterProductStock(userContext, {});
+    toolsUsed.push('getCounterProductStock');
+    const lines = (stock || []).slice(0, 8).map(s => `- ${s.name}: còn ${s.stock_qty} ${s.unit} (${formatPrice(s.price)})`);
+    return {
+      reply: lines.length ? `Tồn kho sản phẩm quầy hiện tại:\n${lines.join('\n')}` : 'Chưa có dữ liệu tồn kho quầy.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  if (/(ca check-in|đơn hôm nay|lịch đặt hôm nay)/i.test(text) && role !== 'CUSTOMER') {
+    const bookings = await getTodayBranchBookings(userContext, {});
+    toolsUsed.push('getTodayBranchBookings');
+    const lines = (bookings || []).slice(0, 8).map(b => `- [${b.booking_code}] ${b.start_time}-${b.end_time} | ${b.status} | ${b.customer_name}`);
+    return {
+      reply: lines.length ? `Các đơn đặt sân hôm nay:\n${lines.join('\n')}` : 'Hôm nay chưa có đơn đặt sân đang hoạt động.',
       toolsUsed,
       engine: 'Rule-Based Offline',
     };

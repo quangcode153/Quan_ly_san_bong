@@ -1,0 +1,152 @@
+import { executeQuery } from '../config/db.js';
+
+function assertRole(userContext, allowedRoles) {
+  const role = userContext?.role || 'CUSTOMER';
+  if (!allowedRoles.includes(role)) {
+    const err = new Error(`FORBIDDEN: Vai trò ${role} không có quyền truy cập dữ liệu này.`);
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+}
+
+/**
+ * [STAFF, BRANCH_MANAGER, ADMIN] Xem các đơn đặt sân hôm nay tại chi nhánh
+ */
+export async function getTodayBranchBookings(userContext, { statusFilter = '' } = {}) {
+  assertRole(userContext, ['STAFF', 'BRANCH_MANAGER', 'ADMIN']);
+  const branchId = Number(userContext.branchId || 1);
+  const st = statusFilter.trim();
+
+  const branchClause = userContext.role === 'ADMIN' ? '' : `AND b.branch_id = ${branchId}`;
+  const statusClause = st ? `AND b.status = @st` : `AND b.status IN ('Holding', 'Confirmed', 'CheckedIn')`;
+
+  const sql = `
+    SELECT TOP 20
+      b.code AS booking_code,
+      br.name AS branch_name,
+      b.status,
+      b.payment_status,
+      CONVERT(varchar(5), b.start_at, 108) AS start_time,
+      CONVERT(varchar(5), b.end_at, 108) AS end_time,
+      u.full_name AS customer_name
+    FROM bookings b
+    INNER JOIN branches br ON b.branch_id = br.id
+    INNER JOIN users u ON b.customer_id = u.id
+    WHERE b.play_date = CAST(GETDATE() AS date)
+      ${branchClause}
+      ${statusClause}
+    ORDER BY b.start_at ASC
+  `;
+
+  return await executeQuery(sql, st ? { st } : {});
+}
+
+/**
+ * [STAFF, BRANCH_MANAGER, ADMIN] Kiểm tra tồn kho sản phẩm tại quầy (counter_products)
+ */
+export async function getCounterProductStock(userContext, { keyword = '' } = {}) {
+  assertRole(userContext, ['STAFF', 'BRANCH_MANAGER', 'ADMIN']);
+  const branchId = Number(userContext.branchId || 1);
+  const kw = `%${keyword.trim()}%`;
+  const branchClause = userContext.role === 'ADMIN' ? '' : `AND cp.branch_id = ${branchId}`;
+
+  const sql = `
+    SELECT TOP 20
+      cp.code,
+      cp.name,
+      cp.category,
+      cp.unit,
+      cp.price,
+      cp.stock_qty,
+      br.name AS branch_name
+    FROM counter_products cp
+    INNER JOIN branches br ON cp.branch_id = br.id
+    WHERE cp.deleted_at IS NULL
+      AND cp.is_active = 1
+      ${branchClause}
+      AND (cp.name LIKE @kw OR cp.category LIKE @kw OR cp.code LIKE @kw OR @kw = '%%')
+    ORDER BY cp.stock_qty ASC, cp.name ASC
+  `;
+
+  return await executeQuery(sql, { kw });
+}
+
+/**
+ * [BRANCH_MANAGER, ADMIN] Báo cáo doanh thu từ bảng invoices (tiền sân + thực phẩm bổ sung/dụng cụ)
+ */
+export async function getRevenueSummary(userContext, { period = 'today', targetBranchId = null } = {}) {
+  assertRole(userContext, ['BRANCH_MANAGER', 'ADMIN']);
+
+  // BRANCH_MANAGER bị khóa cứng chỉ xem chi nhánh của chính mình
+  const effectiveBranchId = userContext.role === 'ADMIN'
+    ? (targetBranchId ? Number(targetBranchId) : null)
+    : Number(userContext.branchId || 1);
+
+  const branchClause = effectiveBranchId ? `AND i.branch_id = ${effectiveBranchId}` : '';
+  const dateClause = period === 'month'
+    ? `AND YEAR(i.issued_at) = YEAR(GETDATE()) AND MONTH(i.issued_at) = MONTH(GETDATE())`
+    : `AND CAST(i.issued_at AS date) = CAST(GETDATE() AS date)`;
+
+  const sql = `
+    SELECT
+      COALESCE(br.name, N'Toàn hệ thống') AS branch_name,
+      COUNT(i.id) AS total_invoices,
+      COALESCE(SUM(i.court_fee), 0) AS total_court_fee,
+      COALESCE(SUM(i.supplement_amount), 0) AS total_supplement_amount,
+      COALESCE(SUM(i.discount_amount), 0) AS total_discount,
+      COALESCE(SUM(i.total_amount), 0) AS total_revenue
+    FROM invoices i
+    LEFT JOIN branches br ON i.branch_id = br.id
+    WHERE 1=1
+      ${branchClause}
+      ${dateClause}
+    GROUP BY br.name
+  `;
+
+  return await executeQuery(sql, {});
+}
+
+/**
+ * [BRANCH_MANAGER, ADMIN] Thống kê sản phẩm quầy bán chạy & cảnh báo sắp hết hàng
+ */
+export async function getTopCounterProducts(userContext) {
+  assertRole(userContext, ['BRANCH_MANAGER', 'ADMIN']);
+  const effectiveBranchId = userContext.role === 'ADMIN' ? null : Number(userContext.branchId || 1);
+  const branchClause = effectiveBranchId ? `AND i.branch_id = ${effectiveBranchId}` : '';
+
+  const sql = `
+    SELECT TOP 10
+      ii.description AS product_name,
+      SUM(ii.quantity) AS total_sold_qty,
+      SUM(ii.amount) AS total_sales_amount
+    FROM invoice_items ii
+    INNER JOIN invoices i ON ii.invoice_id = i.id
+    WHERE ii.item_type = 'Supplement'
+      ${branchClause}
+    GROUP BY ii.description
+    ORDER BY SUM(ii.quantity) DESC
+  `;
+
+  return await executeQuery(sql, {});
+}
+
+/**
+ * [ADMIN ONLY] Nhật ký kiểm toán hệ thống gần nhất
+ */
+export async function getAuditLogSummary(userContext) {
+  assertRole(userContext, ['ADMIN']);
+
+  const sql = `
+    SELECT TOP 10
+      action,
+      entity_name,
+      entity_id,
+      performer_name,
+      new_value,
+      created_at
+    FROM audit_logs
+    ORDER BY created_at DESC
+  `;
+
+  return await executeQuery(sql, {});
+}

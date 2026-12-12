@@ -7,11 +7,12 @@ import {
   getActivePromotions,
 } from '../services/inventoryService.js';
 import { getDbPool, executeQuery } from '../config/db.js';
+import { resolveUserContext } from '../middleware/authRole.js';
 
 const router = express.Router();
 
 /**
- * Endpoint chính: Gửi tin nhắn đến AI Chatbot
+ * Endpoint chính: Gửi tin nhắn đến AI Chatbot (phân quyền theo JWT Role)
  */
 router.post('/chat', async (req, res) => {
   try {
@@ -20,8 +21,12 @@ router.post('/chat', async (req, res) => {
       return res.status(400).json({ error: 'Nội dung tin nhắn không được để trống.' });
     }
 
-    const result = await processChatMessage(history || [], message, productContext);
-    return res.json(result);
+    const userContext = resolveUserContext(req);
+    const result = await processChatMessage(history || [], message, productContext, userContext);
+    return res.json({
+      ...result,
+      role: userContext.role,
+    });
   } catch (error) {
     console.error('[API /chat] Lỗi:', error);
     return res.status(500).json({

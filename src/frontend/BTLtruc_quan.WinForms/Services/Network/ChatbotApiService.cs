@@ -1,5 +1,6 @@
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -49,8 +50,14 @@ namespace BTLtruc_quan.WinForms.Services.Network
             try
             {
                 var payload = JsonSerializer.Serialize(new { message = message.Trim() });
-                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                using var response = await _httpClient.PostAsync("/api/chat", content);
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat");
+                request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+                if (!string.IsNullOrWhiteSpace(UserSession.AccessToken))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", UserSession.AccessToken);
+                }
+
+                using var response = await _httpClient.SendAsync(request);
 
                 var json = await response.Content.ReadAsStringAsync();
                 if (!response.IsSuccessStatusCode)

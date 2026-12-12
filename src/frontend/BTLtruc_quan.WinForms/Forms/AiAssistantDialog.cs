@@ -164,7 +164,7 @@ namespace BTLtruc_quan.WinForms.Forms
             _pnlInput.Controls.Add(inputWrapper);
             _pnlInput.Controls.Add(_btnSend);
 
-            // Quick replies
+            // Quick replies (tùy biến theo Role)
             _pnlQuickReplies = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -175,9 +175,7 @@ namespace BTLtruc_quan.WinForms.Forms
                 Padding = new Padding(DpiHelper.Scale(12, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(12, factor), DpiHelper.Scale(8, factor))
             };
 
-            AddQuickChip("Kiểm tra sân trống hôm nay", factor);
-            AddQuickChip("Quầy có bán nước suối, thuê vợt không?", factor);
-            AddQuickChip("Chính sách hủy ca hoàn cọc?", factor);
+            RefreshQuickChipsByRole(factor);
 
             // Messages container
             _pnlMessages = new FlowLayoutPanel
@@ -207,14 +205,37 @@ namespace BTLtruc_quan.WinForms.Forms
                 if (!IsDisposed)
                 {
                     _lblStatus.Text = healthy
-                        ? "Đã kết nối máy chủ AI (http://localhost:3001)"
-                        : "Chưa kết nối được máy chủ AI (http://localhost:3001)";
+                        ? $"Đã kết nối AI ({NetworkConfig.ChatbotBaseUrl}) • Role: {UserSession.Role}"
+                        : $"Chưa kết nối được AI ({NetworkConfig.ChatbotBaseUrl})";
                     _lblStatus.ForeColor = healthy
                         ? Color.FromArgb(52, 211, 153)
                         : Color.FromArgb(248, 113, 113);
                     _txtInput.Focus();
                 }
             };
+        }
+
+        private void RefreshQuickChipsByRole(float factor)
+        {
+            _pnlQuickReplies.Controls.Clear();
+            if (MainForm.IsAdminRole(UserSession.Role))
+            {
+                AddQuickChip("Doanh thu hôm nay và tháng này?", factor);
+                AddQuickChip("Sản phẩm quầy nào bán chạy nhất?", factor);
+                AddQuickChip("Kiểm tra tồn kho & đơn hôm nay", factor);
+            }
+            else if (MainForm.IsCustomerRole(UserSession.Role))
+            {
+                AddQuickChip("Kiểm tra sân trống hôm nay", factor);
+                AddQuickChip("Quầy có bán nước suối, thuê vợt không?", factor);
+                AddQuickChip("Chính sách hủy ca hoàn cọc?", factor);
+            }
+            else
+            {
+                AddQuickChip("Các đơn đặt sân hôm nay?", factor);
+                AddQuickChip("Kiểm tra tồn kho nước & dụng cụ", factor);
+                AddQuickChip("Kiểm tra sân trống hôm nay", factor);
+            }
         }
 
         private void AddQuickChip(string text, float factor)
