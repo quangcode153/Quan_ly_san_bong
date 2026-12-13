@@ -10,6 +10,12 @@ set "API_DIR=%ROOT_DIR%src\backend\BTLtruc_quan.WebApi"
 set "WINFORMS_DIR=%ROOT_DIR%src\frontend\BTLtruc_quan.WinForms"
 
 if exist "%CHATBOT_DIR%\src\server.js" (
+    if not exist "%CHATBOT_DIR%\.env" (
+        if exist "%CHATBOT_DIR%\.env.example" (
+            echo [1/3] Tao file Chat_bot\.env mac dinh tu .env.example...
+            copy /Y "%CHATBOT_DIR%\.env.example" "%CHATBOT_DIR%\.env" >nul
+        )
+    )
     if not exist "%CHATBOT_DIR%\node_modules" (
         echo [1/3] Dang cai dat node_modules cho Chatbot...
         pushd "%CHATBOT_DIR%"

@@ -8,6 +8,12 @@ set "ROOT_DIR=%~dp0"
 set "CHATBOT_DIR=%ROOT_DIR%Chat_bot"
 
 if exist "%CHATBOT_DIR%\src\server.js" (
+    if not exist "%CHATBOT_DIR%\.env" (
+        if exist "%CHATBOT_DIR%\.env.example" (
+            echo [Chatbot] Tao file Chat_bot\.env mac dinh tu .env.example...
+            copy /Y "%CHATBOT_DIR%\.env.example" "%CHATBOT_DIR%\.env" >nul
+        )
+    )
     if not exist "%CHATBOT_DIR%\node_modules" (
         echo [Chatbot] Dang cai dat node_modules lan dau...
         pushd "%CHATBOT_DIR%"
