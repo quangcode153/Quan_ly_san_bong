@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  getBranchInfos,
   searchCourts,
   getCourtPrices,
   checkAvailableSlots,
@@ -20,6 +21,7 @@ import { processOfflineRuleBased } from './ruleBasedService.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../../.env') });
+dotenv.config({ path: path.join(__dirname, '../../../.env') });
 
 function getSystemPromptByRole(userContext) {
   const role = userContext?.role || 'CUSTOMER';
@@ -194,13 +196,15 @@ async function getStaticContextPrompt(userContext) {
   try {
     // Quản lý chi nhánh chỉ được nạp dữ liệu của duy nhất 1 chi nhánh họ quản lý
     const scopedBranchId = role === 'BRANCH_MANAGER' ? branchId : null;
-    const [courts, prices, services, promos] = await Promise.all([
+    const [branches, courts, prices, services, promos] = await Promise.all([
+      getBranchInfos({ branchId: scopedBranchId }),
       searchCourts({ branchId: scopedBranchId }),
       getCourtPrices({ branchId: scopedBranchId }),
       getServicesAndEquipment({ branchId: scopedBranchId }),
       getActivePromotions({ branchId: scopedBranchId }),
     ]);
 
+    const branchLines = (branches || []).map(b => `- ${b.name}: ${b.address} | ĐT: ${b.phone || 'N/A'} | Giờ mở cửa: ${b.open_time} - ${b.close_time} | Trạng thái: ${b.status}`).join('\n');
     const courtLines = (courts || []).map(c => `- ${c.court_name} (${c.court_type}) | ${c.branch_name} (${c.address}) | Trạng thái: ${c.status}`).join('\n');
     const priceLines = (prices || []).map(p => `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${Number(p.price || 0).toLocaleString('vi-VN')}đ`).join('\n');
     const promoLines = (promos || []).map(v => `- Mã ${v.code}: giảm ${v.discount_type === 'percent' ? v.value + '%' : Number(v.value || 0).toLocaleString('vi-VN') + 'đ'}`).join('\n');
@@ -214,6 +218,9 @@ async function getStaticContextPrompt(userContext) {
 
     let context = `
 === DỮ LIỆU HỆ THỐNG CUNG CẤP CHO VAI TRÒ ${role} ===
+0. THÔNG TIN CHI NHÁNH & GIỜ MỞ/ĐÓNG CỬA:
+${branchLines || '(Chưa có dữ liệu)'}
+
 1. DANH SÁCH SÂN THỂ THAO:
 ${courtLines || '(Chưa có dữ liệu)'}
 
@@ -260,7 +267,7 @@ ${promoLines || '(Hiện chưa có mã giảm giá)'}
 
 async function callGroqChat(history = [], userMessage, productContext = null, userContext = { role: 'CUSTOMER', branchId: 1 }) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey || apiKey.trim() === '') {
+  if (!apiKey || apiKey.trim() === '' || apiKey.trim() === 'your_groq_api_key_here') {
     throw new Error('Chưa cấu hình GROQ_API_KEY');
   }
 
@@ -300,7 +307,7 @@ async function callGroqChat(history = [], userMessage, productContext = null, us
         temperature: 0.3,
         max_tokens: 650,
       }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(12000),
     });
 
     if (!res.ok) {

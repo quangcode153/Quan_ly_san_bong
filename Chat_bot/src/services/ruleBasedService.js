@@ -1,4 +1,5 @@
 import {
+  getBranchInfos,
   searchCourts,
   getCourtPrices,
   checkAvailableSlots,
@@ -9,14 +10,157 @@ import {
   getRevenueSummary,
   getCounterProductStock,
   getTodayBranchBookings,
+  getTopCounterProducts,
+  getAuditLogSummary,
 } from './analyticsService.js';
 
 function formatPrice(value) {
   return Number(value || 0).toLocaleString('vi-VN') + 'đ';
 }
 
+function formatIsoToVn(isoDate) {
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function getLocalDateWithOffset(offsetDays = 0) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + offsetDays);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function extractDate(text) {
+  if (/hôm nay/i.test(text)) {
+    const iso = getLocalDateWithOffset(0);
+    return { iso, label: `hôm nay (${formatIsoToVn(iso)})` };
+  }
+  if (/(ngày mai|\bmai\b)/i.test(text)) {
+    const iso = getLocalDateWithOffset(1);
+    return { iso, label: `ngày mai (${formatIsoToVn(iso)})` };
+  }
+  if (/(ngày kia|\bmốt\b)/i.test(text)) {
+    const iso = getLocalDateWithOffset(2);
+    return { iso, label: `ngày kia (${formatIsoToVn(iso)})` };
+  }
+
+  const fullMatch = text.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/);
+  if (fullMatch) {
+    const d = fullMatch[1].padStart(2, '0');
+    const m = fullMatch[2].padStart(2, '0');
+    const y = fullMatch[3];
+    const iso = `${y}-${m}-${d}`;
+    return { iso, label: `ngày ${d}/${m}/${y}` };
+  }
+
+  const shortMatch = text.match(/\b(\d{1,2})[\/\-](\d{1,2})\b/);
+  if (shortMatch) {
+    const dayNum = Number(shortMatch[1]);
+    const monthNum = Number(shortMatch[2]);
+    if (dayNum >= 1 && dayNum <= 31 && monthNum >= 1 && monthNum <= 12) {
+      const y = new Date().getFullYear();
+      const d = String(dayNum).padStart(2, '0');
+      const m = String(monthNum).padStart(2, '0');
+      const iso = `${y}-${m}-${d}`;
+      return { iso, label: `ngày ${d}/${m}/${y}` };
+    }
+  }
+
+  return null;
+}
+
+function extractTimeRange(text) {
+  // Match "6-9h", "6h-9h", "6h đến 9h", "từ 6 đến 9h", "18h30-20h", "6 giờ - 9 giờ"
+  const rangeMatch = text.match(/(?:từ\s*)?(\d{1,2})(?:h|:00|h\d{2}|\s*giờ)?\s*(?:-|đến|tới|->)\s*(\d{1,2})(?:h|:00|h\d{2}|\s*giờ)?/i);
+  if (rangeMatch) {
+    let startHour = Number(rangeMatch[1]);
+    let endHour = Number(rangeMatch[2]);
+    if (/(tối|chiều)/i.test(text) && startHour < 12) {
+      startHour += 12;
+      if (endHour < 12) endHour += 12;
+    }
+    if (startHour >= 0 && startHour <= 23 && endHour > startHour && endHour <= 24) {
+      return { startHour, endHour, label: `khung ${startHour}:00 - ${endHour}:00` };
+    }
+  }
+
+  // Single hour like "lúc 18h", "19 giờ", "7h sáng"
+  const singleMatch = text.match(/(?:lúc|vào|tầm|khoảng)?\s*(\d{1,2})\s*(?:h|giờ)\b/i);
+  if (singleMatch) {
+    let hour = Number(singleMatch[1]);
+    if (/(tối|chiều)/i.test(text) && hour < 12) hour += 12;
+    if (hour >= 0 && hour <= 23) {
+      return { startHour: hour, endHour: Math.min(24, hour + 1), label: `khung ${hour}:00 - ${Math.min(24, hour + 1)}:00` };
+    }
+  }
+
+  if (/buổi sáng|\bsáng\b/i.test(text)) return { startHour: 6, endHour: 12, label: 'buổi sáng (06:00 - 12:00)' };
+  if (/buổi trưa|\btrưa\b/i.test(text)) return { startHour: 11, endHour: 14, label: 'buổi trưa (11:00 - 14:00)' };
+  if (/buổi chiều|\bchiều\b/i.test(text)) return { startHour: 13, endHour: 18, label: 'buổi chiều (13:00 - 18:00)' };
+  if (/buổi tối|\btối\b/i.test(text)) return { startHour: 17, endHour: 23, label: 'buổi tối (17:00 - 23:00)' };
+
+  return null;
+}
+
+function extractCourtType(text) {
+  if (/(bóng đá 7|sân 7)/i.test(text)) return '7 người';
+  if (/(bóng đá 5|sân 5)/i.test(text)) return '5 người';
+  if (/bóng đá/i.test(text)) return 'bóng đá';
+  if (/cầu lông/i.test(text)) return 'cầu lông';
+  if (/(pickleball|pick)/i.test(text)) return 'Pickleball';
+  if (/tennis/i.test(text)) return 'Tennis';
+  if (/bóng rổ/i.test(text)) return 'bóng rổ';
+  return '';
+}
+
+function extractBranchName(text) {
+  if (/cầu giấy/i.test(text)) return 'Cầu Giấy';
+  if (/đống đa/i.test(text)) return 'Đống Đa';
+  if (/(quận 7|\bq7\b)/i.test(text)) return 'Quận 7';
+  if (/thủ đức/i.test(text)) return 'Thủ Đức';
+  if (/hải châu/i.test(text)) return 'Hải Châu';
+  if (/bình thạnh/i.test(text)) return 'Bình Thạnh';
+  return '';
+}
+
+function extractContextWithHistory(currentText, history = []) {
+  let dateInfo = extractDate(currentText);
+  let timeRange = extractTimeRange(currentText);
+  let courtType = extractCourtType(currentText);
+  let branchName = extractBranchName(currentText);
+
+  const userTurns = (history || [])
+    .filter(h => (h.role || '').toLowerCase() === 'user')
+    .map(h => String(h.content || h.text || '').toLowerCase())
+    .reverse();
+
+  for (const prev of userTurns.slice(0, 4)) {
+    if (!dateInfo) dateInfo = extractDate(prev);
+    if (!timeRange) timeRange = extractTimeRange(prev);
+    if (!courtType) courtType = extractCourtType(prev);
+    if (!branchName) branchName = extractBranchName(prev);
+  }
+
+  return { dateInfo, timeRange, courtType, branchName };
+}
+
+function getHelpReplyByRole(role) {
+  if (role === 'ADMIN') {
+    return 'Dạ, với quyền Admin toàn hệ thống, em có thể hỗ trợ anh/chị tra cứu:\n- Báo cáo doanh thu hôm nay và tháng này\n- Thống kê sản phẩm quầy bán chạy nhất\n- Tồn kho sản phẩm quầy và danh sách đơn đặt sân hôm nay\n- Nhật ký kiểm toán hệ thống (Audit Log)\n- Lịch sân trống theo ngày/giờ/chi nhánh, bảng giá và mã giảm giá';
+  }
+  if (role === 'BRANCH_MANAGER') {
+    return 'Dạ, với quyền Quản lý chi nhánh, em có thể hỗ trợ anh/chị tra cứu:\n- Doanh thu hôm nay và tháng này tại chi nhánh\n- Sản phẩm quầy bán chạy nhất & tồn kho quầy\n- Danh sách đơn đặt sân hôm nay tại chi nhánh\n- Lịch sân trống, bảng giá và mã giảm giá';
+  }
+  if (role === 'STAFF') {
+    return 'Dạ, em có thể hỗ trợ quầy lễ tân tra cứu:\n- Danh sách đơn đặt sân hôm nay tại chi nhánh\n- Tồn kho nước uống, thực phẩm và dụng cụ tại quầy\n- Lịch sân trống, bảng giá và chính sách hoàn cọc';
+  }
+  return 'Dạ, em là Trợ lý AI đặt sân thể thao SportChain VN. Quý khách có thể hỏi về sân trống (kèm ngày, giờ, loại sân, chi nhánh), bảng giá thuê sân, đồ uống/dụng cụ tại quầy, mã giảm giá hoặc chính sách hủy ca hoàn cọc ạ.';
+}
+
 /**
- * Tầng 2: Rule-Based Offline Engine dự phòng — tuân thủ phân quyền Role giống Tầng 1
+ * Tầng 2: Rule-Based Offline Engine dự phòng — hiểu ngữ cảnh đa lượt và tuân thủ phân quyền Role
  */
 export async function processOfflineRuleBased(userMessage = '', history = [], productContext = null, userContext = { role: 'CUSTOMER', branchId: 1 }) {
   const text = (userMessage || '').toLowerCase().trim();
@@ -26,19 +170,63 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
 
   if (!text) {
     return {
-      reply: 'Dạ, quý khách cần tìm sân thể thao, kiểm tra giờ trống hay xem bảng giá ạ?',
+      reply: getHelpReplyByRole(role),
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
   }
 
-  // 0. Chặn câu hỏi nhạy cảm (Doanh thu / Lợi nhuận / Audit Log) theo Role
-  if (/(doanh thu|doanh số|lợi nhuận|tổng thu|báo cáo tài chính|audit|nhật ký)/i.test(text)) {
-    if (role !== 'ADMIN' && role !== 'BRANCH_MANAGER') {
+  // 0a. Audit Log (Chỉ ADMIN)
+  if (/(audit|nhật ký|log hệ thống|kiểm toán)/i.test(text)) {
+    if (role !== 'ADMIN') {
       return {
-        reply: 'Dạ, số liệu doanh thu và nhật ký hệ thống thuộc phạm vi Quản lý/Admin. Tài khoản hiện tại không có quyền truy cập thông tin này ạ.',
+        reply: 'Dạ, nhật ký kiểm toán hệ thống (Audit Log) chỉ dành cho tài khoản Admin toàn hệ thống ạ.',
         toolsUsed,
         engine: 'Rule-Based Offline (RBAC Guard)',
+      };
+    }
+
+    const logs = await getAuditLogSummary(userContext);
+    toolsUsed.push('getAuditLogSummary');
+    if (!logs || logs.length === 0) {
+      return {
+        reply: 'Hiện chưa có bản ghi nhật ký hệ thống nào.',
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = logs.slice(0, 8).map(l => `- [${l.action}] ${l.entity_name}#${l.entity_id} bởi ${l.performer_name || 'Hệ thống'}`);
+    return {
+      reply: `10 hoạt động hệ thống gần nhất (Audit Log):\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 0b. Doanh thu / Lợi nhuận (ADMIN & BRANCH_MANAGER)
+  if (/(doanh thu|doanh số|lợi nhuận|tổng thu|báo cáo tài chính)/i.test(text)) {
+    if (role !== 'ADMIN' && role !== 'BRANCH_MANAGER') {
+      return {
+        reply: 'Dạ, số liệu doanh thu và báo cáo tài chính thuộc phạm vi Quản lý/Admin. Tài khoản hiện tại không có quyền truy cập thông tin này ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline (RBAC Guard)',
+      };
+    }
+
+    const askBoth = /(hôm nay.*tháng|tháng.*hôm nay|hôm nay và tháng)/i.test(text);
+    if (askBoth) {
+      const [rowsToday, rowsMonth] = await Promise.all([
+        getRevenueSummary(userContext, { period: 'today' }),
+        getRevenueSummary(userContext, { period: 'month' }),
+      ]);
+      toolsUsed.push('getRevenueSummary');
+      const fmt = (rows) => (rows || []).map(r =>
+        `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Sân: ${formatPrice(r.total_court_fee)} | Quầy: ${formatPrice(r.total_supplement_amount)} | Tổng: ${formatPrice(r.total_revenue)}`
+      ).join('\n');
+      return {
+        reply: `Báo cáo doanh thu:\n\n1. Hôm nay:\n${fmt(rowsToday) || '- Chưa phát sinh hóa đơn hôm nay (0đ)'}\n\n2. Tháng này:\n${fmt(rowsMonth) || '- Chưa phát sinh hóa đơn tháng này (0đ)'}`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
       };
     }
 
@@ -60,37 +248,143 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 0b. Kiểm tra tồn kho / ca đặt hôm nay (chỉ Staff/Manager/Admin)
-  if (/(tồn kho|còn bao nhiêu|sắp hết hàng)/i.test(text)) {
-    if (role === 'CUSTOMER') {
+  // 0c. Sản phẩm quầy bán chạy nhất (ADMIN & BRANCH_MANAGER)
+  if (/(bán chạy|top sản phẩm|top món|sản phẩm.*chạy|món.*chạy)/i.test(text)) {
+    if (role !== 'ADMIN' && role !== 'BRANCH_MANAGER') {
+      return {
+        reply: 'Dạ, thống kê doanh số sản phẩm bán chạy thuộc phạm vi Quản lý/Admin. Quý khách có thể hỏi danh mục và giá các món đang bán tại quầy ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline (RBAC Guard)',
+      };
+    }
+
+    const topProducts = await getTopCounterProducts(userContext);
+    toolsUsed.push('getTopCounterProducts');
+    if (!topProducts || topProducts.length === 0) {
+      return {
+        reply: 'Hiện chưa có dữ liệu hóa đơn bán sản phẩm quầy để xếp hạng.',
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = topProducts.slice(0, 8).map((p, idx) =>
+      `${idx + 1}. ${p.product_name}: đã bán ${p.total_sold_qty} | Doanh thu: ${formatPrice(p.total_sales_amount)}`
+    );
+    return {
+      reply: `Top sản phẩm quầy bán chạy nhất:\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 0d. Kiểm tra tồn kho &/hoặc đơn đặt sân hôm nay (chỉ Staff/Manager/Admin)
+  const askStock = /(tồn kho|còn bao nhiêu|sắp hết hàng)/i.test(text);
+  const askTodayBookings = /(ca check-in|đơn hôm nay|lịch đặt hôm nay|đơn đặt sân hôm nay)/i.test(text);
+
+  if (askStock || (askTodayBookings && role !== 'CUSTOMER')) {
+    if (askStock && role === 'CUSTOMER') {
       return {
         reply: 'Dạ, thông tin tồn kho chi tiết là dữ liệu nội bộ. Quý khách chỉ cần cho em biết món muốn mua tại quầy để em báo giá niêm yết ạ.',
         toolsUsed,
         engine: 'Rule-Based Offline (RBAC Guard)',
       };
     }
-    const stock = await getCounterProductStock(userContext, {});
-    toolsUsed.push('getCounterProductStock');
-    const lines = (stock || []).slice(0, 8).map(s => `- ${s.name}: còn ${s.stock_qty} ${s.unit} (${formatPrice(s.price)})`);
+
+    const sections = [];
+    if (askStock) {
+      const stock = await getCounterProductStock(userContext, {});
+      toolsUsed.push('getCounterProductStock');
+      const stockLines = (stock || []).slice(0, 8).map(s => `- ${s.name} (${s.branch_name}): còn ${s.stock_qty} ${s.unit} (${formatPrice(s.price)})`);
+      sections.push(stockLines.length ? `Tồn kho sản phẩm quầy (ưu tiên số lượng thấp):\n${stockLines.join('\n')}` : 'Chưa có dữ liệu tồn kho quầy.');
+    }
+
+    if (askTodayBookings && role !== 'CUSTOMER') {
+      const bookings = await getTodayBranchBookings(userContext, {});
+      toolsUsed.push('getTodayBranchBookings');
+      const bookingLines = (bookings || []).slice(0, 8).map(b => `- [${b.booking_code}] ${b.branch_name} | ${b.start_time}-${b.end_time} | ${b.status} | ${b.customer_name}`);
+      sections.push(bookingLines.length ? `Các đơn đặt sân hôm nay:\n${bookingLines.join('\n')}` : 'Hôm nay chưa có đơn đặt sân đang hoạt động.');
+    }
+
     return {
-      reply: lines.length ? `Tồn kho sản phẩm quầy hiện tại:\n${lines.join('\n')}` : 'Chưa có dữ liệu tồn kho quầy.',
+      reply: sections.join('\n\n'),
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
   }
 
-  if (/(ca check-in|đơn hôm nay|lịch đặt hôm nay)/i.test(text) && role !== 'CUSTOMER') {
-    const bookings = await getTodayBranchBookings(userContext, {});
-    toolsUsed.push('getTodayBranchBookings');
-    const lines = (bookings || []).slice(0, 8).map(b => `- [${b.booking_code}] ${b.start_time}-${b.end_time} | ${b.status} | ${b.customer_name}`);
+  // 1. Chính sách hủy ca, hoàn cọc, giữ chỗ
+  if (/(chính sách|hủy ca|huỷ ca|hoàn cọc|đặt cọc|giữ chỗ|no-show|trễ giờ)/i.test(text)) {
     return {
-      reply: lines.length ? `Các đơn đặt sân hôm nay:\n${lines.join('\n')}` : 'Hôm nay chưa có đơn đặt sân đang hoạt động.',
+      reply: 'Chính sách đặt sân & hoàn cọc SportChain VN:\n- Giữ chỗ chờ cọc: 15 phút kể từ lúc tạo đơn.\n- Tỷ lệ đặt cọc mặc định: 30% tổng tiền sân.\n- Hoàn cọc khi hủy đơn:\n  + Hủy trước giờ chơi >= 12 tiếng: Hoàn 100% tiền cọc.\n  + Hủy trước giờ chơi từ 2 đến dưới 12 tiếng: Hoàn 50% tiền cọc.\n  + Hủy dưới 2 tiếng hoặc không đến (No-show quá 15 phút): Không hoàn cọc.',
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
   }
 
-  // 1. Hỏi mã giảm giá / khuyến mãi
+  // 1b. Giờ mở cửa / đóng cửa / hoạt động của chi nhánh
+  if (/(mở cửa|đóng cửa|hoạt động|mấy giờ mở|mấy giờ đóng|giờ làm việc)/i.test(text)) {
+    const branchName = extractBranchName(text);
+    const branches = await getBranchInfos({ branchName, branchId: scopedBranchId });
+    toolsUsed.push('getBranchInfos');
+    if (!branches || branches.length === 0) {
+      return {
+        reply: 'Dạ, hệ thống sân SportChain VN thường hoạt động từ 06:00 đến 23:00 hàng ngày ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = branches.map(b => `- ${b.name}: ${b.open_time} - ${b.close_time} (${b.status === 'Locked' ? 'Đang tạm khóa' : 'Đang hoạt động'})`);
+    return {
+      reply: `Dạ, khung giờ mở cửa - đóng cửa của các chi nhánh SportChain VN:\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 1c. Địa chỉ / số điện thoại / thông tin chi nhánh
+  if (/(địa chỉ|ở đâu|chỗ nào|số điện thoại|hotline|liên hệ|danh sách chi nhánh)/i.test(text) && !/(trống|giá|doanh thu)/i.test(text)) {
+    const branchName = extractBranchName(text);
+    const branches = await getBranchInfos({ branchName, branchId: scopedBranchId });
+    toolsUsed.push('getBranchInfos');
+    if (!branches || branches.length === 0) {
+      return {
+        reply: 'Dạ, hiện tại chưa tìm thấy thông tin chi nhánh phù hợp ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = branches.map(b => `- ${b.name}: ${b.address} | ĐT: ${b.phone || 'Đang cập nhật'} | Giờ: ${b.open_time}-${b.close_time}`);
+    return {
+      reply: `Dạ, thông tin các chi nhánh SportChain VN:\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 1d. Hướng dẫn đặt sân / thanh toán
+  if (/(cách đặt|hướng dẫn đặt|đặt như thế nào|đặt ra sao|thanh toán|chuyển khoản|vietqr|momo|tiền mặt)/i.test(text)) {
+    return {
+      reply: 'Hướng dẫn đặt sân & thanh toán tại SportChain VN:\n1. Chọn ngày chơi, chi nhánh và ô giờ còn trống (màu xanh) trên lưới lịch sân.\n2. Xác nhận đặt sân để giữ chỗ trong 15 phút và thanh toán cọc (30%) qua VietQR / MoMo hoặc tại quầy.\n3. Khi đến sân, cung cấp mã đơn hoặc mã QR vé để lễ tân check-in và tất toán phần còn lại (tiền mặt hoặc chuyển khoản).',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 1e. Danh mục các loại sân / môn thể thao
+  if (/(loại sân|có những sân nào|môn thể thao|có sân gì)/i.test(text) && !/(trống|giá)/i.test(text)) {
+    const courts = await searchCourts({ branchName: extractBranchName(text), branchId: scopedBranchId });
+    toolsUsed.push('searchCourts');
+    const types = [...new Set((courts || []).map(c => c.court_type))];
+    return {
+      reply: types.length
+        ? `Dạ, hệ thống SportChain VN hiện có các loại sân: ${types.join(', ')}. Quý khách muốn kiểm tra giờ trống hoặc bảng giá loại sân nào ạ?`
+        : 'Dạ, hệ thống hiện có sân bóng đá 5 người, bóng đá 7 người, cầu lông và Pickleball ạ.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 2. Hỏi mã giảm giá / khuyến mãi
   if (/(khuyến mãi|giảm giá|voucher|ưu đãi|mã giảm)/i.test(text)) {
     const promos = await getActivePromotions({ branchId: scopedBranchId });
     toolsUsed.push('getActivePromotions');
@@ -109,64 +403,109 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 2. Hỏi giờ trống / đặt sân
-  if (/(trống|giờ|lịch|slot|đặt sân|hôm nay|ngày mai)/i.test(text)) {
-    const slots = await checkAvailableSlots({ branchId: scopedBranchId });
-    toolsUsed.push('checkAvailableSlots');
-    if (!slots || slots.length === 0) {
-      return {
-        reply: 'Dạ, hiện tại chưa tìm thấy khung giờ trống phù hợp trong hệ thống ạ.',
-        toolsUsed,
-        engine: 'Rule-Based Offline',
-      };
-    }
-    const lines = slots.slice(0, 8).map(s => `- ${s.branch_name} | ${s.court_name} (${s.court_type}): ${s.start_time} - ${s.end_time}`);
-    return {
-      reply: `Dạ, một số khung giờ còn trống hôm nay gồm:\n${lines.join('\n')}`,
-      toolsUsed,
-      engine: 'Rule-Based Offline',
-    };
-  }
-
-  // 3. Hỏi giá thuê sân
-  if (/(giá|bao nhiêu|bảng giá|tiền|phí)/i.test(text)) {
-    const prices = await getCourtPrices({ branchId: scopedBranchId });
-    toolsUsed.push('getCourtPrices');
-    if (!prices || prices.length === 0) {
-      return {
-        reply: 'Dạ, hiện tại chưa có dữ liệu bảng giá trong hệ thống ạ.',
-        toolsUsed,
-        engine: 'Rule-Based Offline',
-      };
-    }
-    const lines = prices.slice(0, 8).map(p => `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${formatPrice(p.price)}`);
-    return {
-      reply: `Dạ, bảng giá thuê sân hiện tại:\n${lines.join('\n')}`,
-      toolsUsed,
-      engine: 'Rule-Based Offline',
-    };
-  }
-
-  // 4. Hỏi dịch vụ đi kèm
-  if (/(dịch vụ|nước|khăn|trọng tài|dụng cụ|vợt|bóng)/i.test(text)) {
-    const services = await getServicesAndEquipment({ branchId: scopedBranchId });
+  // 3. Hỏi dịch vụ đi kèm / sản phẩm quầy
+  if (/(dịch vụ|nước|nước suối|khăn|trọng tài|dụng cụ|vợt|bóng|quầy|đồ uống|thực phẩm|sản phẩm)/i.test(text) && !/(bóng đá|bóng rổ)/i.test(text)) {
+    const { branchName } = extractContextWithHistory(text, history);
+    const services = await getServicesAndEquipment({ branchName, branchId: scopedBranchId });
     toolsUsed.push('getServicesAndEquipment');
     if (!services || services.length === 0) {
       return {
-        reply: 'Dạ, hiện tại chưa có danh sách dịch vụ đi kèm trong hệ thống ạ.',
+        reply: 'Dạ, hiện tại chưa có danh sách dịch vụ/sản phẩm quầy trong hệ thống ạ.',
         toolsUsed,
         engine: 'Rule-Based Offline',
       };
     }
-    const lines = services.slice(0, 8).map(s => `- ${s.name} (${s.branch_name}): ${formatPrice(s.price)} / ${s.unit}`);
+    const lines = services.slice(0, 10).map(s =>
+      role === 'CUSTOMER'
+        ? `- ${s.name} (${s.branch_name}): ${formatPrice(s.price)} / ${s.unit}`
+        : `- ${s.name} (${s.branch_name}): ${formatPrice(s.price)} / ${s.unit} (Tồn: ${s.stock_qty ?? 'N/A'})`
+    );
     return {
-      reply: `Dạ, các dịch vụ đi kèm tại sân gồm:\n${lines.join('\n')}`,
+      reply: `Dạ, các sản phẩm & dịch vụ tại quầy gồm:\n${lines.join('\n')}`,
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
   }
 
-  // 5. Mặc định: tìm sân theo từ khóa
+  // Trích xuất ngữ cảnh (Ngày, Giờ, Loại sân, Chi nhánh) từ câu hiện tại + lịch sử chat
+  const currentDate = extractDate(text);
+  const currentTime = extractTimeRange(text);
+  const currentCourt = extractCourtType(text);
+  const currentBranch = extractBranchName(text);
+  const ctx = extractContextWithHistory(text, history);
+
+  // 4. Hỏi giá thuê sân (ưu tiên giữ ngữ cảnh loại sân / chi nhánh nếu người dùng hỏi tiếp)
+  if (/(giá|bao nhiêu|bảng giá|tiền|phí)/i.test(text)) {
+    const prices = await getCourtPrices({
+      branchName: ctx.branchName,
+      courtType: ctx.courtType,
+      branchId: scopedBranchId,
+    });
+    toolsUsed.push('getCourtPrices');
+    if (!prices || prices.length === 0) {
+      return {
+        reply: 'Dạ, hiện tại chưa tìm thấy bảng giá phù hợp với yêu cầu trong hệ thống ạ.',
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = prices.slice(0, 10).map(p => `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${formatPrice(p.price)}`);
+    const filterNote = [ctx.courtType, ctx.branchName].filter(Boolean).join(' - ');
+    return {
+      reply: `Dạ, bảng giá thuê sân${filterNote ? ` (${filterNote})` : ''} hiện tại:\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 5. Hỏi giờ trống / đặt sân / hoặc câu hỏi tiếp nối ngữ cảnh (vd: "thế ngày 16/12?", "sân 7 thì sao?", "buổi tối?")
+  const isAvailabilityIntent = /(trống|giờ|lịch|slot|đặt sân|hôm nay|ngày mai|ngày kia|thì sao|còn không)/i.test(text)
+    || Boolean(currentDate || currentTime || currentCourt || currentBranch);
+
+  if (isAvailabilityIntent) {
+    const effectiveDate = ctx.dateInfo || { iso: getLocalDateWithOffset(0), label: `hôm nay (${formatIsoToVn(getLocalDateWithOffset(0))})` };
+    const slots = await checkAvailableSlots({
+      date: effectiveDate.iso,
+      branchName: ctx.branchName,
+      courtType: ctx.courtType,
+      branchId: scopedBranchId,
+      startHour: ctx.timeRange ? ctx.timeRange.startHour : null,
+      endHour: ctx.timeRange ? ctx.timeRange.endHour : null,
+    });
+    toolsUsed.push('checkAvailableSlots');
+
+    const descParts = [
+      effectiveDate.label,
+      ctx.timeRange?.label,
+      ctx.courtType ? `loại ${ctx.courtType}` : '',
+      ctx.branchName ? `chi nhánh ${ctx.branchName}` : '',
+    ].filter(Boolean);
+
+    if (!slots || slots.length === 0) {
+      return {
+        reply: `Dạ, hiện tại chưa tìm thấy khung giờ trống cho ${descParts.join(', ')} ạ.`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+    const lines = slots.slice(0, 10).map(s => `- ${s.branch_name} | ${s.court_name} (${s.court_type}): ${s.start_time} - ${s.end_time}`);
+    return {
+      reply: `Dạ, các khung giờ còn trống (${descParts.join(', ')}):\n${lines.join('\n')}`,
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 6. Chào hỏi / Hướng dẫn sử dụng
+  if (/(xin chào|hello|hi|chào|làm được gì|hỗ trợ gì|trợ giúp|help)/i.test(text)) {
+    return {
+      reply: getHelpReplyByRole(role),
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 7. Mặc định: tìm sân theo từ khóa
   const courts = await searchCourts({ keyword: text, branchId: scopedBranchId });
   toolsUsed.push('searchCourts');
   if (courts && courts.length > 0) {
@@ -179,7 +518,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
   }
 
   return {
-    reply: 'Dạ, em là Trợ lý AI đặt sân thể thao. Quý khách có thể hỏi về sân trống, bảng giá, dịch vụ hoặc mã giảm giá để em tra cứu ngay ạ.',
+    reply: getHelpReplyByRole(role),
     toolsUsed,
     engine: 'Rule-Based Offline',
   };

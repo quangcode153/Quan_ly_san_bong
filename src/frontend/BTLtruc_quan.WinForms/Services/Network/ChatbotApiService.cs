@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -7,6 +8,12 @@ using System.Threading.Tasks;
 
 namespace BTLtruc_quan.WinForms.Services.Network
 {
+    public sealed class ChatHistoryItem
+    {
+        public string role { get; set; } = "user";
+        public string content { get; set; } = string.Empty;
+    }
+
     public sealed class ChatbotReplyResult
     {
         public bool Success { get; set; }
@@ -40,7 +47,7 @@ namespace BTLtruc_quan.WinForms.Services.Network
             }
         }
 
-        public static async Task<ChatbotReplyResult> SendMessageAsync(string message)
+        public static async Task<ChatbotReplyResult> SendMessageAsync(string message, IReadOnlyList<ChatHistoryItem>? history = null)
         {
             if (string.IsNullOrWhiteSpace(message))
             {
@@ -49,7 +56,11 @@ namespace BTLtruc_quan.WinForms.Services.Network
 
             try
             {
-                var payload = JsonSerializer.Serialize(new { message = message.Trim() });
+                var payload = JsonSerializer.Serialize(new
+                {
+                    message = message.Trim(),
+                    history = history ?? Array.Empty<ChatHistoryItem>()
+                });
                 using var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat");
                 request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
                 if (!string.IsNullOrWhiteSpace(UserSession.AccessToken))

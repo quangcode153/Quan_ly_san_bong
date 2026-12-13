@@ -1,5 +1,28 @@
 import { executeQuery } from '../config/db.js';
 
+export async function getBranchInfos({ branchName = '', branchId = null } = {}) {
+  const br = `%${branchName.trim()}%`;
+  const branchIdClause = branchId ? `AND id = ${Number(branchId)}` : '';
+  const sql = `
+    SELECT TOP 15
+      id,
+      name,
+      address,
+      district,
+      city,
+      phone,
+      CONVERT(varchar(5), open_time, 108) AS open_time,
+      CONVERT(varchar(5), close_time, 108) AS close_time,
+      status
+    FROM branches
+    WHERE deleted_at IS NULL
+      ${branchIdClause}
+      AND (name LIKE @br OR district LIKE @br OR address LIKE @br OR @br = '%%')
+    ORDER BY id ASC
+  `;
+  return await executeQuery(sql, { br });
+}
+
 /**
  * Tìm kiếm sân thể thao theo từ khóa, chi nhánh hoặc loại sân
  */
@@ -74,19 +97,31 @@ export async function getCourtPrices({ courtName = '', branchName = '', courtTyp
   return await executeQuery(sql, { cn, br, ct });
 }
 
+function getLocalIsoDate(offsetDays = 0) {
+  const now = new Date();
+  now.setDate(now.getDate() + offsetDays);
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 /**
- * Kiểm tra khung giờ còn trống theo ngày (YYYY-MM-DD), chi nhánh, loại sân
+ * Kiểm tra khung giờ còn trống theo ngày (YYYY-MM-DD), chi nhánh, loại sân, khoảng giờ
  */
-export async function checkAvailableSlots({ date = '', branchName = '', courtType = '', branchId = null } = {}) {
+export async function checkAvailableSlots({ date = '', branchName = '', courtType = '', branchId = null, startHour = null, endHour = null } = {}) {
   const targetDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
     ? date.trim()
-    : new Date().toISOString().slice(0, 10);
+    : getLocalIsoDate(0);
   const br = `%${branchName.trim()}%`;
   const ct = `%${courtType.trim()}%`;
   const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
+  const timeClause = (startHour !== null && endHour !== null)
+    ? `AND DATEPART(HOUR, ts.start_time) >= ${Number(startHour)} AND DATEPART(HOUR, ts.start_time) < ${Number(endHour)}`
+    : '';
 
   const sql = `
-    SELECT TOP 25
+    SELECT TOP 35
       b.name AS branch_name,
       c.name AS court_name,
       ct.name AS court_type,
@@ -102,6 +137,7 @@ export async function checkAvailableSlots({ date = '', branchName = '', courtTyp
       AND b.deleted_at IS NULL
       AND c.status = 'active'
       ${branchIdClause}
+      ${timeClause}
       AND (b.name LIKE @br OR b.district LIKE @br OR @br = '%%')
       AND (ct.name LIKE @ct OR @ct = '%%')
       AND NOT EXISTS (
@@ -110,9 +146,9 @@ export async function checkAvailableSlots({ date = '', branchName = '', courtTyp
         WHERE bs.court_id = c.id
           AND bs.slot_id = ts.id
           AND bs.slot_date = @targetDate
-          AND bs.status NOT IN ('cancelled', 'rejected')
+          AND bs.status NOT IN ('Cancelled', 'Expired', 'NoShow')
       )
-    ORDER BY b.name, c.name, ts.slot_index
+    ORDER BY ts.slot_index, b.name, c.name
   `;
 
   return await executeQuery(sql, { targetDate, br, ct });

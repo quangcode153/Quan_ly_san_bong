@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading.Tasks;
@@ -22,6 +23,8 @@ namespace BTLtruc_quan.WinForms.Forms
         private ModernButton _btnSend = null!;
         private bool _isSending;
         private bool _welcomeAdded;
+        private string _lastRole = string.Empty;
+        private readonly List<ChatHistoryItem> _history = new();
 
         public AiAssistantDialog()
         {
@@ -196,6 +199,16 @@ namespace BTLtruc_quan.WinForms.Forms
 
             Shown += async (s, e) =>
             {
+                string currentRole = UserSession.Role ?? string.Empty;
+                if (!string.Equals(_lastRole, currentRole, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastRole = currentRole;
+                    _history.Clear();
+                    _pnlMessages.Controls.Clear();
+                    _welcomeAdded = false;
+                    _pnlQuickReplies.Visible = true;
+                }
+
                 if (!_welcomeAdded)
                 {
                     _welcomeAdded = true;
@@ -273,17 +286,29 @@ namespace BTLtruc_quan.WinForms.Forms
             _isSending = true;
             _btnSend.Enabled = false;
             _txtInput.Clear();
+            _pnlQuickReplies.Visible = false;
 
             AppendBubble(message, isUser: true);
             var thinkingBubble = AppendBubble("Trợ lý AI đang chuẩn bị câu trả lời cho bạn...", isUser: false);
 
-            var result = await ChatbotApiService.SendMessageAsync(message);
+            var recentHistory = _history.Count > 10
+                ? _history.GetRange(_history.Count - 10, 10)
+                : _history;
+
+            var result = await ChatbotApiService.SendMessageAsync(message, recentHistory);
             if (IsDisposed) return;
 
             _pnlMessages.Controls.Remove(thinkingBubble);
             thinkingBubble.Dispose();
 
-            AppendBubble(result.Success ? result.Reply : result.ErrorMessage, isUser: false, isError: !result.Success);
+            string replyText = result.Success ? result.Reply : result.ErrorMessage;
+            AppendBubble(replyText, isUser: false, isError: !result.Success);
+
+            if (result.Success)
+            {
+                _history.Add(new ChatHistoryItem { role = "user", content = message });
+                _history.Add(new ChatHistoryItem { role = "assistant", content = replyText });
+            }
 
             _btnSend.Enabled = true;
             _isSending = false;

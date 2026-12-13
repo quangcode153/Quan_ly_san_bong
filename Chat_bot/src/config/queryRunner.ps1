@@ -1,10 +1,12 @@
 param(
-    [string]$Server = ".\SQLEXPRESS",
-    [string]$Database = "FashionStore",
-    [string]$User = "sa",
+    [string]$Server = "localhost",
+    [string]$Database = "BTLtruc_quanDb",
+    [string]$User = "",
     [string]$Password = "",
     [string]$Query = ""
 )
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 if ([string]::IsNullOrWhiteSpace($User) -or [string]::IsNullOrWhiteSpace($Password)) {
     $connString = "Server=$Server;Database=$Database;Integrated Security=True;TrustServerCertificate=True;Connection Timeout=3;"
