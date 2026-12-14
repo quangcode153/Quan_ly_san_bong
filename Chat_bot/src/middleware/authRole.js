@@ -41,17 +41,15 @@ function verifyHs256Jwt(token, secret) {
 
 /**
  * Xác thực danh tính & Role thật từ JWT Token (không bao giờ tin role từ req.body).
- * Nếu không có token hợp lệ -> mặc định quyền thấp nhất là CUSTOMER.
+ * Nếu thiếu JWT_SECRET_KEY trong .env hoặc token không hợp lệ -> mặc định quyền thấp nhất là CUSTOMER.
  */
-const DEFAULT_DEV_JWT_SECRET = 'BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#';
-
 export function resolveUserContext(req) {
   const authHeader = req.headers?.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const envSecret = process.env.JWT_SECRET_KEY || '';
+  const envSecret = (process.env.JWT_SECRET_KEY || '').trim();
   const secret = envSecret && envSecret !== 'your_jwt_secret_key_matching_webapi'
     ? envSecret
-    : DEFAULT_DEV_JWT_SECRET;
+    : '';
 
   if (token && secret) {
     try {
