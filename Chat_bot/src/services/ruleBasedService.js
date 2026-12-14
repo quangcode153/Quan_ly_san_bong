@@ -166,6 +166,16 @@ function extractContextWithHistory(currentText, history = []) {
   return { dateInfo, timeRange, courtType, branchName };
 }
 
+function getAppGuideByRole(role) {
+  if (role === 'ADMIN' || role === 'BRANCH_MANAGER') {
+    return 'Hướng dẫn sử dụng các tính năng Quản trị & Vận hành trên SportChain VN:\n1. Tổng quan & Thống kê: Xem tỷ lệ lấp đầy sân, doanh thu trong ngày và biểu đồ dòng tiền sản phẩm quầy.\n2. Sơ đồ sân trực quan: Bấm vào ô sân để Tạo đơn đặt hộ khách, Check-in, Thêm nước/dụng cụ, Đổi sân, Hủy đơn hoặc Tất toán (Checkout) & xuất hóa đơn.\n3. Quản lý đặt sân: Tìm kiếm, lọc toàn bộ đơn đặt sân và xử lý hoàn cọc 3 mốc.\n4. Mua đồ & Dụng cụ: Bán lẻ trực tiếp tại quầy và quản lý tồn kho sản phẩm.\n5. Cài đặt & Chi nhánh: Quản lý chi nhánh, sân (bật/tắt bảo trì), bảng giá, dịch vụ, tài khoản nhân sự và Nhật ký hệ thống (Audit Log).';
+  }
+  if (role === 'STAFF') {
+    return 'Hướng dẫn sử dụng các tính năng Quầy Lễ tân / Thu ngân (POS) trên SportChain VN:\n1. Sơ đồ sân trực quan: Theo dõi trạng thái ca theo thời gian thực (Trống, Chờ cọc, Đã cọc, Đang đá, Bảo trì).\n2. Thao tác POS trên từng đơn: Bấm vào ca sân để Check-in (quét QR vé hoặc mã đơn), Thêm nước uống/dụng cụ, Đổi sân, Hủy đơn hoặc Tất toán Checkout & in hóa đơn.\n3. Mua đồ & Dụng cụ: Bán lẻ nước uống, thực phẩm, dụng cụ cho khách vãng lai.\n4. Quản lý đặt sân: Tra cứu nhanh đơn đặt sân trong ngày của chi nhánh.';
+  }
+  return 'Hướng dẫn sử dụng các tính năng đặt sân trên ứng dụng SportChain VN:\n1. Đặt sân trực tuyến (Menu bên trái):\n   - Chọn Ngày chơi, lọc Loại sân hoặc tìm tên sân.\n   - Bấm vào ô màu xanh "Trống" ở khung giờ muốn chơi.\n   - Xác nhận tạo đơn (giữ chỗ 15 phút) và thanh toán cọc 30% qua VietQR/MoMo hoặc tại quầy.\n2. Lịch sử đặt sân:\n   - Xem danh sách đơn đã đặt, lấy Mã QR vé để lễ tân quét check-in khi đến sân.\n   - Thao tác Đổi sân hoặc Hủy đơn (hoàn cọc: >=12h hoàn 100%, 2-12h hoàn 50%, <2h không hoàn).\n3. Mua đồ & Dụng cụ:\n   - Đặt mua nước uống, thực phẩm, thuê vợt/bóng trực tiếp tại quầy.\n4. Trợ lý AI (góc dưới bên phải):\n   - Hỏi nhanh sân trống theo ngày/giờ, bảng giá, giờ mở cửa hoặc chính sách hoàn cọc.';
+}
+
 function getHelpReplyByRole(role) {
   if (role === 'ADMIN') {
     return 'Dạ, với quyền Admin toàn hệ thống, em có thể hỗ trợ anh/chị tra cứu:\n- Báo cáo doanh thu hôm nay và tháng này\n- Thống kê sản phẩm quầy bán chạy nhất\n- Tồn kho sản phẩm quầy và danh sách đơn đặt sân hôm nay\n- Nhật ký kiểm toán hệ thống (Audit Log)\n- Lịch sân trống theo ngày/giờ/chi nhánh, bảng giá và mã giảm giá';
@@ -399,10 +409,22 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 1d. Hướng dẫn đặt sân / thanh toán / đổi sân / hủy đơn / check-in QR
-  if (/(đổi sân|chuyển sân|check-in|checkin|mã qr|quét qr|hủy đơn|huỷ đơn)/i.test(text) && !/(doanh thu|tồn kho)/i.test(text)) {
+  // 1d. Hướng dẫn sử dụng ứng dụng / đặt sân / thanh toán (ưu tiên bắt mọi cách hỏi hướng dẫn)
+  const isGeneralGuideIntent = /(hướng dẫn|chỉ tôi|chỉ mình|chỉ cách|bày tôi|không biết|chưa biết|làm sao để|làm thế nào để|làm sao đặt|làm thế nào đặt|sử dụng.*sao|dùng.*sao|dùng như thế nào|các tính năng|mới dùng|cách đặt|đặt như thế nào|đặt ra sao|thanh toán|chuyển khoản|vietqr|momo|tiền mặt)/i.test(text);
+  const isSpecificActionOnly = /(đổi sân|chuyển sân|check-in|checkin|mã qr|quét qr|hủy đơn|huỷ đơn)/i.test(text)
+    && !/(hướng dẫn sử dụng|các tính năng|đặt sân|không biết|chưa biết)/i.test(text);
+
+  if (isSpecificActionOnly && !/(doanh thu|tồn kho)/i.test(text)) {
     return {
       reply: 'Hướng dẫn thao tác đơn đặt sân tại SportChain VN:\n- Đổi sân / Hủy đơn: Vào mục "Lịch sử đặt sân" (hoặc "Quản lý đặt sân" với lễ tân), chọn đơn cần xử lý và nhấn Đổi sân hoặc Hủy đơn (áp dụng hoàn cọc 3 mốc).\n- Check-in nhận sân: Mở chi tiết đơn để lấy mã QR vé (Ticket QR) hoặc đọc mã đơn cho lễ tân quầy kiểm tra.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  if (isGeneralGuideIntent && !/(doanh thu|tồn kho)/i.test(text)) {
+    return {
+      reply: getAppGuideByRole(role),
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
@@ -428,14 +450,6 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     }
     return {
       reply: parts.length ? parts.join('\n\n') : 'Dạ, hiện tại tất cả chi nhánh và sân đều đang hoạt động bình thường, không có sân nào bảo trì ạ.',
-      toolsUsed,
-      engine: 'Rule-Based Offline',
-    };
-  }
-
-  if (/(cách đặt|hướng dẫn đặt|đặt như thế nào|đặt ra sao|thanh toán|chuyển khoản|vietqr|momo|tiền mặt)/i.test(text)) {
-    return {
-      reply: 'Hướng dẫn đặt sân & thanh toán tại SportChain VN:\n1. Chọn ngày chơi, chi nhánh và ô giờ còn trống (màu xanh) trên lưới lịch sân.\n2. Xác nhận đặt sân để giữ chỗ trong 15 phút và thanh toán cọc (30%) qua VietQR / MoMo hoặc tại quầy.\n3. Khi đến sân, cung cấp mã đơn hoặc mã QR vé để lễ tân check-in và tất toán phần còn lại (tiền mặt hoặc chuyển khoản).',
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
