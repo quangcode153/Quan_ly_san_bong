@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/node_modules/
+.git/
+.env
+Chat_bot/.env
+doc/
+tests/
+.agent/
+.agents/

@@ -16,8 +16,16 @@ EnvConfigLoader.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
+var renderPort = Environment.GetEnvironmentVariable("PORT");
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")) &&
+    !string.IsNullOrWhiteSpace(renderPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{renderPort}");
+}
+
 // 1. Cấu hình CSDL SQL Server với EF Core & Snake Case (ưu tiên .env -> appsettings.json)
 var connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
+    ?? Environment.GetEnvironmentVariable("CONNECTION_STRING")
     ?? builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Thiếu chuỗi kết nối DB_CONNECTION_STRING trong .env hoặc ConnectionStrings:DefaultConnection.");
 
@@ -144,6 +152,8 @@ if (app.Environment.IsDevelopment())
 app.UseCors("AllowAll");
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/", () => Results.Ok(new { status = "ok", service = "SportChain WebApi" }));
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 app.MapControllers();
 app.MapHub<CourtHub>("/hubs/court");
 

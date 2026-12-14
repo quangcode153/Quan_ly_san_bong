@@ -21,7 +21,8 @@ const config = {
     encrypt: process.env.DB_ENCRYPT === 'true',
     trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',
     enableArithAbort: true,
-    connectTimeout: 2000,
+    connectTimeout: parseInt(process.env.DB_CONNECT_TIMEOUT || '15000', 10),
+    requestTimeout: parseInt(process.env.DB_REQUEST_TIMEOUT || '30000', 10),
   },
   pool: {
     max: 10,
@@ -46,9 +47,14 @@ export async function getDbPool() {
         return pool;
       })
       .catch(err => {
-        console.warn(`[SQL Server] TCP/IP chưa mở trên cổng ${config.port}. Kích hoạt chế độ Native ADO.NET Runner...`);
+        if (process.platform === 'win32' && (!config.server || config.server === 'localhost' || config.server.includes('SQLEXPRESS'))) {
+          console.warn(`[SQL Server] TCP/IP chưa mở trên cổng ${config.port}. Kích hoạt chế độ Native ADO.NET Runner...`);
+          poolPromise = null;
+          useFallbackRunner = true;
+          return null;
+        }
+        console.error(`[SQL Server] Lỗi kết nối TCP tới ${config.server}:${config.port}:`, err.message);
         poolPromise = null;
-        useFallbackRunner = true;
         return null;
       });
   }

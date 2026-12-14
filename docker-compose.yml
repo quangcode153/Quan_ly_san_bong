@@ -1,0 +1,68 @@
+services:
+  sportchain-db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sportchain-db
+    user: root
+    restart: unless-stopped
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:-SportChain@2026!Strong}
+      - MSSQL_PID=Express
+    ports:
+      - "1433:1433"
+    volumes:
+      - sportchain_mssql_data:/var/opt/mssql/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P \"$${MSSQL_SA_PASSWORD}\" -Q \"SELECT 1\" -C || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  sportchain-webapi:
+    build:
+      context: .
+      dockerfile: src/backend/BTLtruc_quan.WebApi/Dockerfile
+    container_name: sportchain-webapi
+    restart: unless-stopped
+    depends_on:
+      sportchain-db:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:5000
+      - DB_CONNECTION_STRING=Server=sportchain-db,1433;Database=BTLtruc_quanDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:-SportChain@2026!Strong};TrustServerCertificate=True;Encrypt=False;Connect Timeout=30;
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-BTLtrucQuan_Secure_JWT_Key_2026_Prod_987654321!@#}
+      - JWT_ISSUER=SportChainAuthServer
+      - JWT_AUDIENCE=SportChainClientApp
+
+  sportchain-chatbot:
+    build:
+      context: ./Chat_bot
+      dockerfile: Dockerfile
+    container_name: sportchain-chatbot
+    restart: unless-stopped
+    depends_on:
+      sportchain-db:
+        condition: service_healthy
+      sportchain-webapi:
+        condition: service_started
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - DB_SERVER=sportchain-db
+      - DB_PORT=1433
+      - DB_NAME=BTLtruc_quanDb
+      - DB_USER=sa
+      - DB_PASSWORD=${MSSQL_SA_PASSWORD:-SportChain@2026!Strong}
+      - DB_ENCRYPT=false
+      - DB_TRUST_SERVER_CERTIFICATE=true
+      - DB_CONNECT_TIMEOUT=15000
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-BTLtrucQuan_Secure_JWT_Key_2026_Prod_987654321!@#}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+
+volumes:
+  sportchain_mssql_data:

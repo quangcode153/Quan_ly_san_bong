@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: sportchain-webapi
+    runtime: docker
+    dockerfilePath: ./src/backend/BTLtruc_quan.WebApi/Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DB_CONNECTION_STRING
+        sync: false # Server=<somee_host>,1433;Database=<db_name>;User Id=<user>;Password=<pass>;TrustServerCertificate=True;Encrypt=False;Connect Timeout=30;
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: JWT_ISSUER
+        value: SportChainAuthServer
+      - key: JWT_AUDIENCE
+        value: SportChainClientApp
+      - key: MOMO_PHONE
+        value: "0869161050"
+      - key: MOMO_ACCOUNT_NAME
+        value: "ADMIN SPORTCHAIN"
+
+  - type: web
+    name: sportchain-chatbot
+    runtime: docker
+    dockerfilePath: ./Chat_bot/Dockerfile
+    dockerContext: ./Chat_bot
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: DB_SERVER
+        sync: false # VD: BTLtruc_quanDb.mssql.somee.com
+      - key: DB_PORT
+        value: "1433"
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_ENCRYPT
+        value: "false"
+      - key: DB_TRUST_SERVER_CERTIFICATE
+        value: "true"
+      - key: DB_CONNECT_TIMEOUT
+        value: "15000"
+      - key: JWT_SECRET_KEY
+        sync: false # Phải khớp 100% với JWT_SECRET_KEY của sportchain-webapi
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: "llama-3.3-70b-versatile"
