@@ -9,17 +9,27 @@ namespace BTLtruc_quan.WinForms.Services.Network;
 /// </summary>
 public static class NetworkConfig
 {
+#if DEBUG
+    private const string DefaultApiBaseUrl = AppConstants.ApiBaseUrl;
+    private const string DefaultChatbotBaseUrl = "http://localhost:3001";
+    private const int DefaultTimeoutSeconds = 20;
+#else
+    private const string DefaultApiBaseUrl = "https://sportchain-webapi.onrender.com";
+    private const string DefaultChatbotBaseUrl = "https://sportchain-chatbot.onrender.com";
+    private const int DefaultTimeoutSeconds = 60;
+#endif
+
     static NetworkConfig()
     {
         EnvConfigLoader.Load();
-        var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", AppConstants.ApiBaseUrl).TrimEnd('/');
+        var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", DefaultApiBaseUrl).TrimEnd('/');
         BaseApiUrl = envBaseUrl + "/api";
         RealtimeHubUrl = EnvConfigLoader.Get("SIGNALR_HUB_URL", envBaseUrl + "/hubs/court");
-        ChatbotBaseUrl = EnvConfigLoader.Get("CHATBOT_BASE_URL", "http://localhost:3001").TrimEnd('/');
+        ChatbotBaseUrl = EnvConfigLoader.Get("CHATBOT_BASE_URL", DefaultChatbotBaseUrl).TrimEnd('/');
     }
 
     public static string BaseApiUrl { get; set; }
     public static string RealtimeHubUrl { get; set; }
     public static string ChatbotBaseUrl { get; set; }
-    public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);
+    public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(DefaultTimeoutSeconds);
 }

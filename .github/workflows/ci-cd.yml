@@ -1,0 +1,67 @@
+name: SportChain CI/CD
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify-backend-and-chatbot:
+    name: Verify WebApi (.NET 8) & Chatbot (Node.js)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore & Build WebApi
+        run: |
+          dotnet restore src/backend/BTLtruc_quan.WebApi/BTLtruc_quan.WebApi.csproj
+          dotnet build src/backend/BTLtruc_quan.WebApi/BTLtruc_quan.WebApi.csproj -c Release --no-restore
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & Syntax-Check Chatbot
+        working-directory: Chat_bot
+        run: |
+          npm ci
+          node --check src/server.js
+          node --check src/config/db.js
+          node --check src/middleware/authRole.js
+
+  build-winforms-exe:
+    name: Build & Publish WinForms (.exe)
+    needs: verify-backend-and-chatbot
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build Full Solution (Release)
+        run: dotnet build BTLtruc_quan.sln -c Release
+
+      - name: Publish Standalone WinForms EXE
+        run: |
+          dotnet publish src/frontend/BTLtruc_quan.WinForms/BTLtruc_quan.WinForms.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:DebugSymbols=false -o publish/SportChainManager
+
+      - name: Upload WinForms EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SportChainManager-WinForms-exe
+          path: publish/SportChainManager/BTLtruc_quan.WinForms.exe
+          retention-days: 14
