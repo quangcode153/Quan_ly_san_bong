@@ -68,6 +68,26 @@ function extractDate(text) {
     }
   }
 
+  // Thứ trong tuần / cuối tuần (0 = CN, 1 = T2 ... 6 = T7)
+  const weekdayMap = [
+    { re: /(chủ nhật|\bcn\b)/i, target: 0, name: 'Chủ nhật' },
+    { re: /(thứ 2|thứ hai|\bt2\b)/i, target: 1, name: 'Thứ 2' },
+    { re: /(thứ 3|thứ ba|\bt3\b)/i, target: 2, name: 'Thứ 3' },
+    { re: /(thứ 4|thứ tư|\bt4\b)/i, target: 3, name: 'Thứ 4' },
+    { re: /(thứ 5|thứ năm|\bt5\b)/i, target: 4, name: 'Thứ 5' },
+    { re: /(thứ 6|thứ sáu|\bt6\b)/i, target: 5, name: 'Thứ 6' },
+    { re: /(thứ 7|thứ bảy|cuối tuần|\bt7\b)/i, target: 6, name: 'Thứ 7' },
+  ];
+  for (const w of weekdayMap) {
+    if (w.re.test(text)) {
+      const todayDow = new Date().getDay();
+      let diff = (w.target - todayDow + 7) % 7;
+      if (diff === 0 && !/hôm nay/i.test(text)) diff = 7;
+      const iso = getLocalDateWithOffset(diff);
+      return { iso, label: `${w.name} (${formatIsoToVn(iso)})` };
+    }
+  }
+
   return null;
 }
 
@@ -105,8 +125,8 @@ function extractTimeRange(text) {
 }
 
 function extractCourtType(text) {
-  if (/(bóng đá 7|sân 7)/i.test(text)) return '7 người';
-  if (/(bóng đá 5|sân 5)/i.test(text)) return '5 người';
+  if (/(bóng đá 7|sân 7|7 người|14 người)/i.test(text)) return '7 người';
+  if (/(bóng đá 5|sân 5|5 người|10 người)/i.test(text)) return '5 người';
   if (/bóng đá/i.test(text)) return 'bóng đá';
   if (/cầu lông/i.test(text)) return 'cầu lông';
   if (/(pickleball|pick)/i.test(text)) return 'Pickleball';
@@ -171,6 +191,24 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
   if (!text) {
     return {
       reply: getHelpReplyByRole(role),
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // -1. Chặn câu hỏi ngoài phạm vi thể thao / hệ thống (tránh dính từ "hôm nay" trong "thời tiết hôm nay")
+  if (/(thời tiết|viết code|lập trình|python|javascript|c\+\+|giải toán|phương trình|chứng khoán|giá vàng|xổ số|tử vi|dịch tiếng)/i.test(text)) {
+    return {
+      reply: 'Dạ, em là Trợ lý AI của hệ thống quản lý sân thể thao SportChain VN nên chỉ hỗ trợ tra cứu lịch sân trống, bảng giá, dịch vụ quầy và nghiệp vụ đặt sân thôi ạ.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // -0.5. Cảm ơn / Tạm biệt
+  if (/^(cảm ơn|cám ơn|thank|thanks|ok bạn|tạm biệt|bye)/i.test(text)) {
+    return {
+      reply: 'Dạ, không có gì ạ! Nếu cần tra cứu thêm lịch sân, bảng giá hay dịch vụ tại quầy, quý khách cứ nhắn cho em nhé.',
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
@@ -361,7 +399,40 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 1d. Hướng dẫn đặt sân / thanh toán
+  // 1d. Hướng dẫn đặt sân / thanh toán / đổi sân / hủy đơn / check-in QR
+  if (/(đổi sân|chuyển sân|check-in|checkin|mã qr|quét qr|hủy đơn|huỷ đơn)/i.test(text) && !/(doanh thu|tồn kho)/i.test(text)) {
+    return {
+      reply: 'Hướng dẫn thao tác đơn đặt sân tại SportChain VN:\n- Đổi sân / Hủy đơn: Vào mục "Lịch sử đặt sân" (hoặc "Quản lý đặt sân" với lễ tân), chọn đơn cần xử lý và nhấn Đổi sân hoặc Hủy đơn (áp dụng hoàn cọc 3 mốc).\n- Check-in nhận sân: Mở chi tiết đơn để lấy mã QR vé (Ticket QR) hoặc đọc mã đơn cho lễ tân quầy kiểm tra.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
+  // 1d2. Kiểm tra sân đang bảo trì / chi nhánh tạm khóa
+  if (/(bảo trì|tạm khóa|sửa chữa|ngừng hoạt động)/i.test(text)) {
+    const branchName = extractBranchName(text);
+    const [courts, branches] = await Promise.all([
+      searchCourts({ branchName, branchId: scopedBranchId }),
+      getBranchInfos({ branchName, branchId: scopedBranchId }),
+    ]);
+    toolsUsed.push('searchCourts', 'getBranchInfos');
+    const maintCourts = (courts || []).filter(c => String(c.status).toLowerCase() === 'maintenance');
+    const lockedBranches = (branches || []).filter(b => String(b.status).toLowerCase() === 'locked');
+
+    const parts = [];
+    if (lockedBranches.length) {
+      parts.push('Chi nhánh đang tạm khóa:\n' + lockedBranches.map(b => `- ${b.name} (${b.address})`).join('\n'));
+    }
+    if (maintCourts.length) {
+      parts.push('Các sân đang bảo trì:\n' + maintCourts.map(c => `- ${c.court_name} (${c.court_type}) | ${c.branch_name}`).join('\n'));
+    }
+    return {
+      reply: parts.length ? parts.join('\n\n') : 'Dạ, hiện tại tất cả chi nhánh và sân đều đang hoạt động bình thường, không có sân nào bảo trì ạ.',
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
   if (/(cách đặt|hướng dẫn đặt|đặt như thế nào|đặt ra sao|thanh toán|chuyển khoản|vietqr|momo|tiền mặt)/i.test(text)) {
     return {
       reply: 'Hướng dẫn đặt sân & thanh toán tại SportChain VN:\n1. Chọn ngày chơi, chi nhánh và ô giờ còn trống (màu xanh) trên lưới lịch sân.\n2. Xác nhận đặt sân để giữ chỗ trong 15 phút và thanh toán cọc (30%) qua VietQR / MoMo hoặc tại quầy.\n3. Khi đến sân, cung cấp mã đơn hoặc mã QR vé để lễ tân check-in và tất toán phần còn lại (tiền mặt hoặc chuyển khoản).',
