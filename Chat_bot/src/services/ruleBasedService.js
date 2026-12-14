@@ -434,6 +434,46 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
   const currentBranch = extractBranchName(text);
   const ctx = extractContextWithHistory(text, history);
 
+  // 3b. Hỏi thông tin tổng quan về một loại sân hoặc chi nhánh (vd: "tôi muốn biết về sân cầu lông")
+  const isOverviewIntent = /(muốn biết về|thông tin về|giới thiệu về|chi tiết về|tư vấn về|tìm hiểu về)/i.test(text)
+    && !/(trống|giờ|lịch|slot|giá|bao nhiêu)/i.test(text)
+    && Boolean(currentCourt || currentBranch);
+
+  if (isOverviewIntent) {
+    const [courts, prices] = await Promise.all([
+      searchCourts({ courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
+      getCourtPrices({ courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
+    ]);
+    toolsUsed.push('searchCourts', 'getCourtPrices');
+
+    const targetLabel = [currentCourt ? `sân ${currentCourt}` : '', currentBranch ? `chi nhánh ${currentBranch}` : ''].filter(Boolean).join(' tại ');
+    const courtLines = (courts || []).slice(0, 10).map(c =>
+      `- ${c.court_name} (${c.court_type}) | ${c.branch_name} (${c.address}) | ${c.status === 'Maintenance' ? 'Đang bảo trì' : 'Đang hoạt động'}`
+    );
+    const priceLines = (prices || []).slice(0, 8).map(p =>
+      `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${formatPrice(p.price)}`
+    );
+
+    if (courtLines.length === 0 && priceLines.length === 0) {
+      return {
+        reply: `Dạ, hiện chưa tìm thấy thông tin về ${targetLabel} trong hệ thống ạ.`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+
+    const parts = [`Dạ, thông tin tổng quan về ${targetLabel}:`];
+    if (courtLines.length) parts.push(`\nDanh sách sân:\n${courtLines.join('\n')}`);
+    if (priceLines.length) parts.push(`\nBảng giá tham khảo:\n${priceLines.join('\n')}`);
+    parts.push('\nQuý khách có thể hỏi thêm khung giờ trống theo ngày (vd: "ngày 15/12 buổi sáng còn trống không?") để em kiểm tra chi tiết ạ.');
+
+    return {
+      reply: parts.join('\n'),
+      toolsUsed,
+      engine: 'Rule-Based Offline',
+    };
+  }
+
   // 4. Hỏi giá thuê sân (ưu tiên giữ ngữ cảnh loại sân / chi nhánh nếu người dùng hỏi tiếp)
   if (/(giá|bao nhiêu|bảng giá|tiền|phí)/i.test(text)) {
     const prices = await getCourtPrices({
@@ -488,6 +528,25 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
         engine: 'Rule-Based Offline',
       };
     }
+
+    const askAll = /(toàn bộ|tất cả|hết|full)/i.test(text);
+    if (askAll) {
+      const grouped = new Map();
+      for (const s of slots) {
+        const key = `${s.branch_name} | ${s.court_name} (${s.court_type})`;
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(`${s.start_time}-${s.end_time}`);
+      }
+      const lines = Array.from(grouped.entries()).map(([key, times]) =>
+        `- ${key} (${times.length} ca): ${times.join(', ')}`
+      );
+      return {
+        reply: `Dạ, toàn bộ khung giờ còn trống (${descParts.join(', ')}):\n${lines.join('\n')}`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+
     const lines = slots.slice(0, 10).map(s => `- ${s.branch_name} | ${s.court_name} (${s.court_type}): ${s.start_time} - ${s.end_time}`);
     return {
       reply: `Dạ, các khung giờ còn trống (${descParts.join(', ')}):\n${lines.join('\n')}`,

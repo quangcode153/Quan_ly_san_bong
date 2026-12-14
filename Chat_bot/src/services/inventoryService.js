@@ -121,7 +121,7 @@ export async function checkAvailableSlots({ date = '', branchName = '', courtTyp
     : '';
 
   const sql = `
-    SELECT TOP 35
+    SELECT TOP 100
       b.name AS branch_name,
       c.name AS court_name,
       ct.name AS court_type,
