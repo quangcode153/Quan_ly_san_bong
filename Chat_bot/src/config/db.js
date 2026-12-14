@@ -17,12 +17,12 @@ const config = {
   server: process.env.DB_SERVER || 'localhost',
   port: parseInt(process.env.DB_PORT || '1433', 10),
   database: process.env.DB_NAME || 'BTLtruc_quanDb',
+  connectionTimeout: parseInt(process.env.DB_CONNECT_TIMEOUT || '20000', 10),
+  requestTimeout: parseInt(process.env.DB_REQUEST_TIMEOUT || '30000', 10),
   options: {
     encrypt: process.env.DB_ENCRYPT === 'true',
     trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',
     enableArithAbort: true,
-    connectTimeout: parseInt(process.env.DB_CONNECT_TIMEOUT || '15000', 10),
-    requestTimeout: parseInt(process.env.DB_REQUEST_TIMEOUT || '30000', 10),
   },
   pool: {
     max: 10,
@@ -33,6 +33,7 @@ const config = {
 
 let poolPromise = null;
 let useFallbackRunner = false;
+let lastTcpError = null;
 
 /**
  * Lấy pool kết nối MSSQL (TCP/IP cho Docker / Production)
@@ -43,10 +44,12 @@ export async function getDbPool() {
   if (!poolPromise) {
     poolPromise = sql.connect(config)
       .then(pool => {
+        lastTcpError = null;
         console.log(`[SQL Server] ✅ Đã kết nối TCP thành công: ${config.database} tại ${config.server}:${config.port}`);
         return pool;
       })
       .catch(err => {
+        lastTcpError = err;
         if (process.platform === 'win32' && (!config.server || config.server === 'localhost' || config.server.includes('SQLEXPRESS'))) {
           console.warn(`[SQL Server] TCP/IP chưa mở trên cổng ${config.port}. Kích hoạt chế độ Native ADO.NET Runner...`);
           poolPromise = null;
@@ -64,7 +67,7 @@ export async function getDbPool() {
 /**
  * Thực thi câu lệnh SQL với cơ chế Dual-Mode:
  * Ưu tiên: Pool TCP/IP (khi chạy Docker / Production)
- * Dự phòng: Native ADO.NET Runner (khi chạy local SQLEXPRESS trên Windows)
+ * Dự phòng: Native ADO.NET Runner (chỉ khi chạy local SQLEXPRESS trên Windows)
  */
 export async function executeQuery(queryText, inputs = {}) {
   // 1. Thử qua mssql Pool TCP nếu khả dụng
@@ -79,10 +82,20 @@ export async function executeQuery(queryText, inputs = {}) {
         const result = await request.query(queryText);
         return result.recordset || [];
       }
+      if (process.platform !== 'win32') {
+        throw new Error(lastTcpError?.message || `Không kết nối được TCP SQL Server tới ${config.server}:${config.port}`);
+      }
     } catch (err) {
+      if (process.platform !== 'win32') {
+        throw err;
+      }
       console.warn('[SQL Pool] Thất bại, chuyển sang Native Runner:', err.message);
       useFallbackRunner = true;
     }
+  }
+
+  if (process.platform !== 'win32') {
+    throw new Error(lastTcpError?.message || `Không kết nối được TCP SQL Server tới ${config.server}:${config.port}`);
   }
 
   // 2. Chế độ dự phòng: Thực thi qua queryRunner.ps1 (ADO.NET)
