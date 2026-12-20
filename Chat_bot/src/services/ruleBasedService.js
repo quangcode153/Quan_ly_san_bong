@@ -23,12 +23,16 @@ function formatIsoToVn(isoDate) {
   return `${d}/${m}/${y}`;
 }
 
+function getVietnamDate(offsetDays = 0) {
+  const vnMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000;
+  return new Date(vnMs);
+}
+
 function getLocalDateWithOffset(offsetDays = 0) {
-  const dt = new Date();
-  dt.setDate(dt.getDate() + offsetDays);
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
+  const dt = getVietnamDate(offsetDays);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
@@ -60,7 +64,7 @@ function extractDate(text) {
     const dayNum = Number(shortMatch[1]);
     const monthNum = Number(shortMatch[2]);
     if (dayNum >= 1 && dayNum <= 31 && monthNum >= 1 && monthNum <= 12) {
-      const y = new Date().getFullYear();
+      const y = getVietnamDate(0).getUTCFullYear();
       const d = String(dayNum).padStart(2, '0');
       const m = String(monthNum).padStart(2, '0');
       const iso = `${y}-${m}-${d}`;
@@ -80,7 +84,7 @@ function extractDate(text) {
   ];
   for (const w of weekdayMap) {
     if (w.re.test(text)) {
-      const todayDow = new Date().getDay();
+      const todayDow = getVietnamDate(0).getUTCDay();
       let diff = (w.target - todayDow + 7) % 7;
       if (diff === 0 && !/hôm nay/i.test(text)) diff = 7;
       const iso = getLocalDateWithOffset(diff);
@@ -173,7 +177,7 @@ function getAppGuideByRole(role) {
   if (role === 'STAFF') {
     return 'Hướng dẫn sử dụng các tính năng Quầy Lễ tân / Thu ngân (POS) trên SportChain VN:\n1. Sơ đồ sân trực quan: Theo dõi trạng thái ca theo thời gian thực (Trống, Chờ cọc, Đã cọc, Đang đá, Bảo trì).\n2. Thao tác POS trên từng đơn: Bấm vào ca sân để Check-in (quét QR vé hoặc mã đơn), Thêm nước uống/dụng cụ, Đổi sân, Hủy đơn hoặc Tất toán Checkout & in hóa đơn.\n3. Mua đồ & Dụng cụ: Bán lẻ nước uống, thực phẩm, dụng cụ cho khách vãng lai.\n4. Quản lý đặt sân: Tra cứu nhanh đơn đặt sân trong ngày của chi nhánh.';
   }
-  return 'Hướng dẫn sử dụng các tính năng đặt sân trên ứng dụng SportChain VN:\n1. Đặt sân trực tuyến (Menu bên trái):\n   - Chọn Ngày chơi, lọc Loại sân hoặc tìm tên sân.\n   - Bấm vào ô màu xanh "Trống" ở khung giờ muốn chơi.\n   - Xác nhận tạo đơn (giữ chỗ 15 phút) và thanh toán cọc 30% qua VietQR/MoMo hoặc tại quầy.\n2. Lịch sử đặt sân:\n   - Xem danh sách đơn đã đặt, lấy Mã QR vé để lễ tân quét check-in khi đến sân.\n   - Thao tác Đổi sân hoặc Hủy đơn (hoàn cọc: >=12h hoàn 100%, 2-12h hoàn 50%, <2h không hoàn).\n3. Mua đồ & Dụng cụ:\n   - Đặt mua nước uống, thực phẩm, thuê vợt/bóng trực tiếp tại quầy.\n4. Trợ lý AI (góc dưới bên phải):\n   - Hỏi nhanh sân trống theo ngày/giờ, bảng giá, giờ mở cửa hoặc chính sách hoàn cọc.';
+  return 'Hướng dẫn sử dụng các tính năng đặt sân trên ứng dụng SportChain VN:\n1. Đặt sân trực tuyến (Menu bên trái):\n   - Chọn Ngày chơi, lọc Loại sân hoặc tìm tên sân.\n   - Bấm vào ô màu xanh "Trống" ở khung giờ muốn chơi.\n   - Xác nhận tạo đơn (giữ chỗ 15 phút) và thanh toán cọc 30% qua VietQR/MoMo hoặc tại quầy.\n2. Lịch sử đặt sân:\n   - Xem danh sách đơn đã đặt, lấy Mã QR vé để lễ tân quét check-in khi đến sân.\n   - Thao tác Đổi sân hoặc Hủy đơn (hoàn cọc: >=24h hoàn 100%, 12-24h hoàn 50%, <12h không hoàn).\n3. Mua đồ & Dụng cụ:\n   - Đặt mua nước uống, thực phẩm, thuê vợt/bóng trực tiếp tại quầy.\n4. Trợ lý AI (góc dưới bên phải):\n   - Hỏi nhanh sân trống theo ngày/giờ, bảng giá, giờ mở cửa hoặc chính sách hoàn cọc.';
 }
 
 function getHelpReplyByRole(role) {
