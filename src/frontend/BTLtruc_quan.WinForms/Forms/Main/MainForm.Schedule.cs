@@ -403,9 +403,14 @@ public partial class MainForm : Form
 
         _courtMatrixGrid.BookingRequested += async (s, e) =>
         {
-            if (e.Cell.BookingDate.Date < DateTime.Today)
+            var slotEnd = e.Cell.BookingDate.Date + e.TimeSlot.EndTime;
+            if (slotEnd <= DateTime.Now)
             {
-                MessageBox.Show("Không thể đặt sân cho ngày trong quá khứ. Vui lòng chọn từ ngày hôm nay trở đi.", "Ngày không hợp lệ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(
+                    $"Khung giờ {e.TimeSlot.DisplayName} ngày {e.Cell.BookingDate:dd/MM/yyyy} đã qua thời gian hiện tại.\nVui lòng chọn ca từ khung giờ hiện tại trở về sau.",
+                    "Khung giờ đã qua",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
                 return;
             }
 
@@ -414,7 +419,7 @@ public partial class MainForm : Form
             dialog.ShowDialog(this);
             if (dialog.HasDataChanged)
             {
-                _courtMatrixGrid.Invalidate();
+                await LoadMatrixDataAsync();
                 await LoadBookingsDataAsync();
                 _lblMatrixStatusInfo.Text = $"Đã tạo đơn {dialog.CreatedBooking?.BookingCode ?? ""} cho {e.Row.CourtName} ({e.TimeSlot.DisplayName}).";
             }

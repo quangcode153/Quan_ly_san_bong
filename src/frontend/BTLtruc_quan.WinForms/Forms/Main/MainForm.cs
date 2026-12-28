@@ -435,7 +435,8 @@ public partial class MainForm : Form
         _cboGlobalBranchSelector = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = DpiHelper.Scale(230, factor),
+            Width = DpiHelper.Scale(250, factor),
+            DropDownWidth = DpiHelper.Scale(320, factor),
             Font = new Font("Segoe UI", Math.Max(8f, 8.5f * factor), FontStyle.Regular),
             Margin = new Padding(0, DpiHelper.Scale(5, factor), DpiHelper.Scale(8, factor), 0),
             Visible = false,
@@ -695,8 +696,10 @@ public partial class MainForm : Form
 
         if (_cboGlobalBranchSelector != null)
         {
-            // Trang Tổng quan & Thống kê đã có bộ lọc "Phạm vi thống kê" riêng, ẩn dropdown trên header để tránh trùng lặp
-            _cboGlobalBranchSelector.Visible = IsSuperAdminRole(UserSession.Role) && btn != _btnNavDashboard;
+            // Trang Tổng quan & Thống kê đã có bộ lọc "Phạm vi thống kê" riêng; khách hàng chỉ cần chọn chi nhánh ở trang Đặt sân trực tuyến
+            _cboGlobalBranchSelector.Visible =
+                (IsSuperAdminRole(UserSession.Role) && btn != _btnNavDashboard) ||
+                (IsCustomerRole(UserSession.Role) && btn == _btnNavSchedule);
         }
     }
 
@@ -744,12 +747,12 @@ public partial class MainForm : Form
 
     private async Task LoadGlobalBranchesAsync()
     {
-        if (_cboGlobalBranchSelector == null || !IsSuperAdminRole(UserSession.Role))
+        if (_cboGlobalBranchSelector == null || (!IsSuperAdminRole(UserSession.Role) && !IsCustomerRole(UserSession.Role)))
             return;
 
         try
         {
-            var branches = await BranchAdminApiService.GetBranchesAsync();
+            var branches = await CourtScheduleApiService.GetBranchesAsync();
             if (IsDisposed || Disposing || branches == null || branches.Count == 0)
                 return;
 
@@ -789,11 +792,32 @@ public partial class MainForm : Form
             {
                 _isUpdatingBranchSelector = false;
             }
+            UpdateBranchSelectorWidths();
         }
         catch
         {
             // Giữ danh sách fallback hiện tại nếu chưa kết nối được API
         }
+    }
+
+    private void UpdateBranchSelectorWidths()
+    {
+        if (_cboGlobalBranchSelector == null || _cboGlobalBranchSelector.Items.Count == 0)
+            return;
+
+        float factor = DpiHelper.GetScaleFactor(this);
+        int maxTextWidth = 0;
+        foreach (var item in _cboGlobalBranchSelector.Items)
+        {
+            string text = item is BranchComboItem b ? b.Display : item?.ToString() ?? string.Empty;
+            int measured = TextRenderer.MeasureText(text, _cboGlobalBranchSelector.Font).Width;
+            if (measured > maxTextWidth) maxTextWidth = measured;
+        }
+
+        int fullDropWidth = maxTextWidth + DpiHelper.Scale(28, factor);
+        int boxWidth = Math.Max(DpiHelper.Scale(240, factor), Math.Min(maxTextWidth + DpiHelper.Scale(36, factor), DpiHelper.Scale(300, factor)));
+        _cboGlobalBranchSelector.Width = boxWidth;
+        _cboGlobalBranchSelector.DropDownWidth = Math.Max(boxWidth, fullDropWidth);
     }
 
     private sealed record BranchComboItem(int Id, string Name)
@@ -869,7 +893,9 @@ public partial class MainForm : Form
 
         if (_cboGlobalBranchSelector != null)
         {
-            _cboGlobalBranchSelector.Visible = isSuperAdmin && _currentNavigationIndex != 0;
+            _cboGlobalBranchSelector.Visible =
+                (isSuperAdmin && _currentNavigationIndex != 0) ||
+                (isCustomer && _currentNavigationIndex == 1);
         }
 
         if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;
