@@ -70,6 +70,10 @@ public partial class PosActionDialog : Form
     private ModernButton _btnConfirmChangeCourt = null!;
 
     // Tab 4: Cancel & Refund Controls
+    private ComboBox _cboCancelBooking = null!;
+    private readonly List<(CourtGridRowDto Row, CourtTimeSlotCellDto Cell)> _cancelBookingCells = new();
+    private CourtGridRowDto? _selectedCancelRow;
+    private CourtTimeSlotCellDto? _selectedCancelCell;
     private Label _lblCancelBookingInfo = null!;
     private StatusBadge _badgeRefundPolicy = null!;
     private Label _lblRefundCalc = null!;
@@ -280,6 +284,9 @@ public partial class PosActionDialog : Form
         }
         if (_cboTargetSlot.Items.Count > 0) _cboTargetSlot.SelectedIndex = 0;
 
+        // 2b. Nạp danh sách ca có thể hủy cho Tab 4 (Hủy Ca & Hoàn Cọc)
+        PopulateCancelBookingsComboBox();
+
         // 3. Nạp thông tin từ Cell được truyền vào
         if (_initialCell != null && _initialRow != null && _initialTimeSlot != null)
         {
@@ -307,11 +314,7 @@ public partial class PosActionDialog : Form
             _lblChangeCourtCurrent.Text = $"Sân hiện tại: {_initialRow.CourtName} ({_initialRow.CourtTypeName}) • Khung giờ: {_initialTimeSlot.DisplayName}\n" +
                                           $"Khách hàng: {custName} • Mã đơn: {_activeBookingCode}";
 
-            // Tab 4 UI (Hủy hoàn cọc 3 mốc)
-            _lblCancelBookingInfo.Text = $"Mã đơn: {_activeBookingCode} | Khách hàng: {custName} ({custPhone})\n" +
-                                         $"Sân: {_initialRow.CourtName} | Ca: {_initialTimeSlot.DisplayName} | Ngày: {_initialCell.BookingDate:dd/MM/yyyy}";
-
-            ComputeRefund3Tiers(_initialCell.BookingDate, _initialTimeSlot.SlotIndex + 5);
+            // Tab 4 UI (Hủy hoàn cọc 3 mốc) -> đồng bộ qua PopulateCancelBookingsComboBox()
         }
         else
         {

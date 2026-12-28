@@ -34,24 +34,42 @@ public partial class PosActionDialog : Form
             Text = "HỦY ĐƠN ĐẶT SÂN & TỰ ĐỘNG HOÀN CỌC 3 MỐC (BTL-19)",
             Font = new Font("Segoe UI Semibold", Math.Max(10f, 10.5f * factor), FontStyle.Bold),
             ForeColor = UITheme.TextPrimary,
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(16, factor)),
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(14, factor)),
             AutoSize = true
         };
 
+        var lblSelectCancel = new Label
+        {
+            Text = "Chọn ca sân cần hủy & hoàn cọc:",
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9f * factor), FontStyle.Bold),
+            ForeColor = UITheme.TextSecondary,
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(44, factor)),
+            AutoSize = true
+        };
+
+        _cboCancelBooking = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", Math.Max(9f, 9.5f * factor), FontStyle.Regular),
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(66, factor)),
+            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(32, factor))
+        };
+        _cboCancelBooking.SelectedIndexChanged += (s, e) => OnCancelBookingSelected();
+
         _lblCancelBookingInfo = new Label
         {
-            Text = "Thông tin đơn đặt: Đang tải...",
+            Text = "Chưa có ca sân nào được chọn.",
             Font = new Font("Segoe UI", Math.Max(9f, 9.5f * factor), FontStyle.Regular),
             ForeColor = UITheme.TextPrimary,
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(48, factor)),
-            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(45, factor))
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(106, factor)),
+            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(42, factor))
         };
 
         // Chính sách 3 mốc hoàn cọc
         var pnlPolicyBox = new Panel
         {
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(100, factor)),
-            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(130, factor)),
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(154, factor)),
+            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(124, factor)),
             BackColor = UITheme.LightBackground,
             Padding = new Padding(DpiHelper.Scale(16, factor))
         };
@@ -83,14 +101,14 @@ public partial class PosActionDialog : Form
             Text = "Lý do hủy đơn ca sân (bắt buộc):",
             Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9f * factor), FontStyle.Bold),
             ForeColor = UITheme.TextSecondary,
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(245, factor)),
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(288, factor)),
             AutoSize = true
         };
 
         _txtCancelReason = new TextBox
         {
-            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(270, factor)),
-            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(60, factor)),
+            Location = new Point(DpiHelper.Scale(24, factor), DpiHelper.Scale(312, factor)),
+            Size = new Size(DpiHelper.Scale(800, factor), DpiHelper.Scale(52, factor)),
             Multiline = true,
             Font = new Font("Segoe UI", 9f, FontStyle.Regular),
             Text = "Khách hàng báo hủy ca sân bận lịch đột xuất."
@@ -119,11 +137,87 @@ public partial class PosActionDialog : Form
         _btnConfirmCancel.Click += async (s, e) => await ExecuteCancelBookingAsync();
         pnlBottom.Controls.Add(_btnConfirmCancel);
 
-        pnlContent.Controls.AddRange(new Control[] { lblTitle, _lblCancelBookingInfo, pnlPolicyBox, lblReasonTitle, _txtCancelReason });
+        pnlContent.Controls.AddRange(new Control[] { lblTitle, lblSelectCancel, _cboCancelBooking, _lblCancelBookingInfo, pnlPolicyBox, lblReasonTitle, _txtCancelReason });
         pnl.Controls.Add(pnlContent);
         pnl.Controls.Add(pnlBottom);
 
         return pnl;
+    }
+
+    private void PopulateCancelBookingsComboBox()
+    {
+        if (_cboCancelBooking == null) return;
+        _cancelBookingCells.Clear();
+        _cboCancelBooking.Items.Clear();
+        int preselectIdx = -1;
+
+        foreach (var row in _allCourts)
+        {
+            foreach (var cell in row.Cells)
+            {
+                if (string.Equals(cell.VisualStatus, "Confirmed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cell.VisualStatus, "Holding", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cancelBookingCells.Add((row, cell));
+                    string code = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+                    string cust = cell.CustomerName ?? "Khách";
+                    int startHour = cell.TimeSlotId + 5;
+                    _cboCancelBooking.Items.Add($"[{code}] {row.CourtName} • {startHour:D2}:00 - {startHour + 1:D2}:00 ({cell.BookingDate:dd/MM}) - {cust}");
+                    if (_initialCell != null && ReferenceEquals(cell, _initialCell))
+                    {
+                        preselectIdx = _cancelBookingCells.Count - 1;
+                    }
+                }
+            }
+        }
+
+        if (_cancelBookingCells.Count == 0)
+        {
+            _selectedCancelRow = null;
+            _selectedCancelCell = null;
+            _cboCancelBooking.Items.Add("Không có ca sân nào đang Chờ cọc / Đã cọc để hủy");
+            _cboCancelBooking.SelectedIndex = 0;
+            _cboCancelBooking.Enabled = false;
+            _btnConfirmCancel.Enabled = false;
+            _lblCancelBookingInfo.Text = "Hiện không có ca đặt sân nào hợp lệ để hủy.";
+            _badgeRefundPolicy.SetStatus("Maintenance", "Không có đơn");
+            _lblRefundCalc.Text = "Vui lòng chọn một ca sân đang ở trạng thái Chờ cọc hoặc Đã cọc.";
+        }
+        else
+        {
+            _cboCancelBooking.Enabled = true;
+            _cboCancelBooking.SelectedIndex = preselectIdx >= 0 ? preselectIdx : 0;
+        }
+    }
+
+    private void OnCancelBookingSelected()
+    {
+        int idx = _cboCancelBooking.SelectedIndex;
+        if (idx < 0 || idx >= _cancelBookingCells.Count) return;
+
+        var (row, cell) = _cancelBookingCells[idx];
+        _selectedCancelRow = row;
+        _selectedCancelCell = cell;
+
+        _activeBookingCode = cell.BookingCode ?? $"BK-{cell.BookingId ?? 0}";
+        _activeCourtFee = cell.Price > 0 ? cell.Price : 350000m;
+        bool isPending = string.Equals(cell.VisualStatus, "PendingPayment", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(cell.VisualStatus, "Holding", StringComparison.OrdinalIgnoreCase);
+        _activeDepositPaid = isPending ? 0m : Math.Round(_activeCourtFee * 0.30m);
+
+        string custName = cell.CustomerName ?? "Khách đặt tại quầy";
+        string custPhone = cell.CustomerPhone ?? "---";
+        int startHour = (_initialTimeSlot != null && ReferenceEquals(cell, _initialCell))
+            ? (_initialTimeSlot.StartTime.Hours > 0 ? _initialTimeSlot.StartTime.Hours : _initialTimeSlot.SlotIndex + 5)
+            : (cell.TimeSlotId + 5);
+        string slotLabel = $"{startHour:D2}:00 - {startHour + 1:D2}:00";
+
+        _lblCancelBookingInfo.Text = $"Mã đơn: {_activeBookingCode} | Khách hàng: {custName} ({custPhone})\n" +
+                                     $"Sân: {row.CourtName} | Ca: {slotLabel} | Ngày: {cell.BookingDate:dd/MM/yyyy}";
+
+        _btnConfirmCancel.Enabled = true;
+        ComputeRefund3Tiers(cell.BookingDate, startHour);
     }
 
     private void ComputeRefund3Tiers(DateTime playDate, int startHour)
@@ -132,7 +226,17 @@ public partial class PosActionDialog : Form
         var timeRemaining = playTime - DateTime.Now;
         double hoursLeft = timeRemaining.TotalHours;
 
-        decimal deposit = _activeDepositPaid > 0 ? _activeDepositPaid : 105000m;
+        if (_activeDepositPaid <= 0)
+        {
+            _refundAmount = 0;
+            _badgeRefundPolicy.SetStatus("PendingPayment", "Chưa thu cọc (0 VNĐ)");
+            _lblRefundCalc.Text = $"• Thời gian còn lại tới giờ sân: {Math.Max(0, hoursLeft):F1} giờ.\n" +
+                                  $"• Đơn đang ở trạng thái Chờ cọc (khách chưa thanh toán tiền cọc).\n" +
+                                  $"• SỐ TIỀN HOÀN TRẢ KHÁCH: 0 VNĐ  • Hủy đơn sẽ giải phóng sân về Trống.";
+            return;
+        }
+
+        decimal deposit = _activeDepositPaid;
 
         if (hoursLeft >= 24)
         {
@@ -181,9 +285,10 @@ public partial class PosActionDialog : Form
         _btnConfirmCancel.Enabled = false;
         Cursor = Cursors.WaitCursor;
 
+        var targetCell = _selectedCancelCell ?? _initialCell;
         try
         {
-            await BookingApiService.CancelBookingAsync(_initialCell?.BookingId ?? 1, reason);
+            await BookingApiService.CancelBookingAsync(targetCell?.BookingId ?? 1, reason);
         }
         catch (ApiException ex) when (ex.StatusCode >= 400 && ex.StatusCode < 500)
         {
@@ -201,13 +306,13 @@ public partial class PosActionDialog : Form
             _btnConfirmCancel.Enabled = true;
         }
 
-        if (_initialCell != null)
+        if (targetCell != null)
         {
-            _initialCell.VisualStatus = "Available";
-            _initialCell.BookingCode = null;
-            _initialCell.CustomerName = null;
-            _initialCell.CustomerPhone = null;
-            ResultCell = _initialCell;
+            targetCell.VisualStatus = "Available";
+            targetCell.BookingCode = null;
+            targetCell.CustomerName = null;
+            targetCell.CustomerPhone = null;
+            ResultCell = targetCell;
         }
         HasDataChanged = true;
 

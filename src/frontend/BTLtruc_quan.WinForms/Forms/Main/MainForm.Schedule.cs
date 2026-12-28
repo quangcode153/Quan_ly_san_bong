@@ -241,7 +241,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
-        btnQuickCheckIn.Click += (s, e) => OpenPosDialog(initialTab: 0);
+        btnQuickCheckIn.Click += (s, e) => OpenPosDialogFromSelection(0);
 
         var btnQuickCheckout = new ModernButton
         {
@@ -258,7 +258,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
-        btnQuickCheckout.Click += (s, e) => OpenPosDialog(initialTab: 1);
+        btnQuickCheckout.Click += (s, e) => OpenPosDialogFromSelection(1);
 
         var btnQuickSwap = new ModernButton
         {
@@ -277,7 +277,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
-        btnQuickSwap.Click += (s, e) => OpenPosDialog(initialTab: 2);
+        btnQuickSwap.Click += (s, e) => OpenPosDialogFromSelection(2);
 
         var btnQuickCancel = new ModernButton
         {
@@ -296,7 +296,7 @@ public partial class MainForm : Form
             Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
-        btnQuickCancel.Click += (s, e) => OpenPosDialog(initialTab: 3);
+        btnQuickCancel.Click += (s, e) => OpenPosDialogFromSelection(3);
 
         var btnCounterSale = new ModernButton
         {
@@ -448,6 +448,19 @@ public partial class MainForm : Form
     // =========================================================================
     // 10. PHƯƠNG THỨC NGHIỆP VỤ POS & QUẢN LÝ ĐẶT SÂN (BTL-21)
     // =========================================================================
+
+    private void OpenPosDialogFromSelection(int initialTab)
+    {
+        var selectedCell = _courtMatrixGrid?.SelectedCells.FirstOrDefault();
+        if (selectedCell != null && _fullMatrixData != null)
+        {
+            var row = _fullMatrixData.Rows.FirstOrDefault(r => r.CourtId == selectedCell.CourtId);
+            var slot = _fullMatrixData.TimeSlots.FirstOrDefault(ts => ts.Id == selectedCell.TimeSlotId);
+            OpenPosDialog(selectedCell, row, slot, initialTab);
+            return;
+        }
+        OpenPosDialog(initialTab: initialTab);
+    }
 
     public void OpenPosDialog(CourtTimeSlotCellDto? cell = null, CourtGridRowDto? row = null, TimeSlotDto? slot = null, int initialTab = 0)
     {
