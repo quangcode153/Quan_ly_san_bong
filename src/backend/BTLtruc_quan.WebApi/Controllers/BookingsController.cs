@@ -78,17 +78,12 @@ public class BookingsController : ControllerBase
     }
 
     [HttpPost("{id:long}/confirm-deposit")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
     public async Task<ActionResult<ApiResponse<BookingDto>>> ConfirmDeposit(
         long id,
         [FromBody] ConfirmDepositRequest? request,
         CancellationToken cancellationToken)
     {
-        var existing = await _bookingService.GetBookingByIdAsync(id, cancellationToken);
-        if (existing.Success && !IsAuthorizedCustomerOwner(existing.Data))
-        {
-            return Forbid();
-        }
-
         var result = await _bookingService.ConfirmDepositAsync(id, request?.PaidAmount, cancellationToken);
         return result.Success ? Ok(result) : StatusCode(result.StatusCode, result);
     }

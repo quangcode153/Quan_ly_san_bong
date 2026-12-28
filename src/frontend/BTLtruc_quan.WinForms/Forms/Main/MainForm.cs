@@ -79,6 +79,7 @@ public partial class MainForm : Form
     private FlowLayoutPanel? _pnlSchedulePosActions;
     private FlowLayoutPanel? _pnlScheduleCustomerActions;
     private ModernButton? _btnBookingsOpenPos;
+    private ModernButton? _btnBookingsConfirmDeposit;
     private ModernButton? _btnBookingsPrintReceipt;
     private ModernButton? _btnCustomerViewQr;
     private ModernButton? _btnCustomerBuyGear;
@@ -903,6 +904,7 @@ public partial class MainForm : Form
         if (_pnlSchedulePosActions != null) _pnlSchedulePosActions.Visible = canUsePos;
         if (_pnlScheduleCustomerActions != null) _pnlScheduleCustomerActions.Visible = false;
         if (_btnBookingsOpenPos != null) _btnBookingsOpenPos.Visible = canUsePos;
+        if (_btnBookingsConfirmDeposit != null) _btnBookingsConfirmDeposit.Visible = canUsePos;
         if (_btnBookingsPrintReceipt != null) _btnBookingsPrintReceipt.Visible = canUsePos;
         if (_btnCustomerViewQr != null) _btnCustomerViewQr.Visible = isCustomer;
         if (_btnCustomerBuyGear != null) _btnCustomerBuyGear.Visible = false;

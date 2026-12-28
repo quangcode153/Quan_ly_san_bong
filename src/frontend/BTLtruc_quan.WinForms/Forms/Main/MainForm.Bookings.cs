@@ -133,6 +133,24 @@ public partial class MainForm : Form
             BackColor = Color.Transparent
         };
 
+        var btnConfirmDeposit = new ModernButton
+        {
+            Text = "Xác Nhận Cọc",
+            IconChar = IconChar.MoneyCheckDollar,
+            IconSize = 16,
+            BackgroundColor = ColorTranslator.FromHtml("#D97706"),
+            HoverColor = ColorTranslator.FromHtml("#B45309"),
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(145, factor), DpiHelper.Scale(36, factor)),
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            UseMnemonic = false
+        };
+        _btnBookingsConfirmDeposit = btnConfirmDeposit;
+        btnConfirmDeposit.Click += async (s, e) => await ConfirmSelectedBookingDepositAsync();
+
         var btnOpenPos = new ModernButton
         {
             Text = "Mở Quầy POS",
@@ -205,7 +223,7 @@ public partial class MainForm : Form
         _btnCustomerBuyGear = btnCustomerBuyGear;
         btnCustomerBuyGear.Click += (s, e) => OpenCounterSaleDialog();
 
-        rightActionFlow.Controls.AddRange(new Control[] { btnOpenPos, btnPrintReceipt, btnCustomerViewQr, btnCustomerBuyGear });
+        rightActionFlow.Controls.AddRange(new Control[] { btnConfirmDeposit, btnOpenPos, btnPrintReceipt, btnCustomerViewQr, btnCustomerBuyGear });
 
         filterBar.Controls.Add(rightActionFlow);
         filterBar.Controls.Add(leftFilterFlow);
@@ -462,6 +480,66 @@ public partial class MainForm : Form
                 ? $"  ⚠️ CẢNH BÁO: {expiredHoldingCount} ca giữ chỗ quá 15 phút (cần giải phóng sân)"
                 : string.Empty;
             _lblBookingsSummary.Text = $"Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
+        }
+    }
+
+    private async Task ConfirmSelectedBookingDepositAsync()
+    {
+        if (!CanUsePosOperations(UserSession.Role)) return;
+
+        BookingDto? selectedBooking = null;
+        if (_dgvBookings.SelectedRows.Count > 0)
+        {
+            selectedBooking = _dgvBookings.SelectedRows[0].Tag as BookingDto;
+        }
+
+        if (selectedBooking == null)
+        {
+            MessageBox.Show("Vui lòng chọn một đơn đặt sân ở trạng thái 'Chờ cọc' trong danh sách.", "Chưa chọn đơn", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (selectedBooking.BookingStatus != BookingStatus.Holding)
+        {
+            MessageBox.Show($"Đơn '{selectedBooking.BookingCode}' không ở trạng thái Chờ cọc (hiện tại: {selectedBooking.BookingStatus}).", "Không thể xác nhận", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        decimal depositAmount = selectedBooking.DepositAmount > 0
+            ? selectedBooking.DepositAmount
+            : Math.Round(selectedBooking.TotalAmount * 0.30m, 0);
+
+        var confirm = MessageBox.Show(
+            $"Xác nhận đã nhận tiền cọc {depositAmount:N0} VNĐ cho đơn '{selectedBooking.BookingCode}'?\nKhách hàng: {selectedBooking.CustomerName} ({selectedBooking.CustomerPhone})",
+            "Xác nhận đặt cọc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (confirm != DialogResult.Yes) return;
+
+        if (_btnBookingsConfirmDeposit != null) _btnBookingsConfirmDeposit.Enabled = false;
+        Cursor = Cursors.WaitCursor;
+
+        try
+        {
+            await BookingApiService.ConfirmDepositAsync(selectedBooking.Id, depositAmount);
+            MessageBox.Show($"Đã xác nhận đặt cọc {depositAmount:N0} VNĐ cho đơn '{selectedBooking.BookingCode}' thành công!",
+                "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await LoadBookingsDataAsync();
+            await LoadMatrixDataAsync();
+        }
+        catch (ApiException ex)
+        {
+            MessageBox.Show(ex.Message, "Không thể xác nhận cọc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi kết nối khi xác nhận đặt cọc: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                Cursor = Cursors.Default;
+                if (_btnBookingsConfirmDeposit != null) _btnBookingsConfirmDeposit.Enabled = true;
+            }
         }
     }
 

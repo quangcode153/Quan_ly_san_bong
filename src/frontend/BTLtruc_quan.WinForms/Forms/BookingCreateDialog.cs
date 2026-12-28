@@ -202,11 +202,28 @@ public class BookingCreateDialog : Form
             Size = new Size(width - DpiHelper.Scale(28, factor), DpiHelper.Scale(36, factor)),
             Location = new Point(DpiHelper.Scale(14, factor), DpiHelper.Scale(164, factor)),
             CornerRadius = 6,
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Visible = !MainForm.IsCustomerRole(UserSession.Role)
         };
         _btnConfirmDeposit.Click += async (_, _) => await ConfirmDepositAndShowTicketAsync();
 
         _pnlVietQr.Controls.AddRange(new Control[] { _picVietQr, _lblCountdown, _lblQrDetails, _btnConfirmDeposit });
+
+        if (MainForm.IsCustomerRole(UserSession.Role))
+        {
+            var lblWaitStaff = new Label
+            {
+                Text = "Sau khi chuyển khoản, vui lòng chờ Lễ tân / Quản lý xác nhận đặt cọc.",
+                ForeColor = ColorTranslator.FromHtml("#0369A1"),
+                BackColor = ColorTranslator.FromHtml("#E0F2FE"),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                AutoSize = false,
+                Size = new Size(width - DpiHelper.Scale(28, factor), DpiHelper.Scale(34, factor)),
+                Location = new Point(DpiHelper.Scale(14, factor), DpiHelper.Scale(165, factor))
+            };
+            _pnlVietQr.Controls.Add(lblWaitStaff);
+        }
 
         Controls.AddRange(new Control[]
         {
@@ -354,7 +371,7 @@ public class BookingCreateDialog : Form
 
     private async Task ConfirmDepositAndShowTicketAsync()
     {
-        if (CreatedBooking == null) return;
+        if (CreatedBooking == null || MainForm.IsCustomerRole(UserSession.Role)) return;
 
         _btnConfirmDeposit.Enabled = false;
         Cursor = Cursors.WaitCursor;

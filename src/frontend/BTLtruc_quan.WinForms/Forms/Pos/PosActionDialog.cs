@@ -41,6 +41,7 @@ public partial class PosActionDialog : Form
     private StatusBadge _badgeCheckInStatus = null!;
     private TextBox _txtCheckInNotes = null!;
     private ModernButton _btnConfirmCheckIn = null!;
+    private ModernButton _btnConfirmDepositTab = null!;
     private string _activeBookingCode = string.Empty;
     private decimal _activeCourtFee = 0;
     private decimal _activeDepositPaid = 0;
@@ -508,6 +509,8 @@ public partial class PosActionDialog : Form
         bool isInUse = status.Equals("InUse", StringComparison.OrdinalIgnoreCase) ||
                        status.Equals("CheckedIn", StringComparison.OrdinalIgnoreCase);
 
+        _btnConfirmDepositTab.Visible = isPending;
+        _btnConfirmDepositTab.Enabled = isPending;
         _btnConfirmCheckIn.Enabled = isConfirmed;
         _btnConfirmCheckout.Enabled = isInUse;
         _btnConfirmChangeCourt.Enabled = isPending || isConfirmed || isInUse;
@@ -515,6 +518,8 @@ public partial class PosActionDialog : Form
 
         if (isAvailableOrMaint)
         {
+            _btnConfirmDepositTab.Visible = false;
+            _btnConfirmDepositTab.Enabled = false;
             _btnConfirmCheckIn.Enabled = false;
             _btnConfirmCheckout.Enabled = false;
             _btnConfirmChangeCourt.Enabled = false;

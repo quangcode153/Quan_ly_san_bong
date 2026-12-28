@@ -98,6 +98,22 @@ public partial class PosActionDialog : Form
             BackColor = UITheme.LightBackground
         };
 
+        _btnConfirmDepositTab = new ModernButton
+        {
+            Text = "Xác Nhận Đã Cọc 30%",
+            IconChar = IconChar.MoneyCheckDollar,
+            BackgroundColor = ColorTranslator.FromHtml("#D97706"),
+            HoverColor = ColorTranslator.FromHtml("#B45309"),
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Size = new Size(DpiHelper.Scale(220, factor), DpiHelper.Scale(40, factor)),
+            Dock = DockStyle.Right,
+            Visible = false
+        };
+        _btnConfirmDepositTab.Click += async (s, e) => await ExecuteConfirmDepositAsync();
+
+        var spacer = new Panel { Width = DpiHelper.Scale(10, factor), Dock = DockStyle.Right };
+
         _btnConfirmCheckIn = new ModernButton
         {
             Text = "Xác Nhận Check-in Vào Sân",
@@ -110,6 +126,8 @@ public partial class PosActionDialog : Form
             Dock = DockStyle.Right
         };
         _btnConfirmCheckIn.Click += async (s, e) => await ExecuteCheckInAsync();
+        pnlBottom.Controls.Add(_btnConfirmDepositTab);
+        pnlBottom.Controls.Add(spacer);
         pnlBottom.Controls.Add(_btnConfirmCheckIn);
 
         pnlContent.Controls.AddRange(new Control[] { lblTitle, _badgeCheckInStatus, _lblCheckInDetails, lblNoteTitle, _txtCheckInNotes });
@@ -168,6 +186,55 @@ public partial class PosActionDialog : Form
                                   $"• Còn nợ Pha 2: {(_activeCourtFee - _activeDepositPaid):N0} VNĐ";
 
         ApplyLifecycleConstraints();
+    }
+
+    private async Task ExecuteConfirmDepositAsync()
+    {
+        if (_initialCell?.BookingId is not int bookingId || bookingId <= 0)
+        {
+            MessageBox.Show("Không tìm thấy mã đơn đặt sân chờ cọc.", "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        decimal depositAmount = _activeDepositPaid > 0 ? _activeDepositPaid : Math.Round(_activeCourtFee * 0.30m, 0);
+        var confirm = MessageBox.Show(
+            $"Xác nhận đã nhận tiền cọc {depositAmount:N0} VNĐ cho đơn '{_activeBookingCode}'?\n\nTrạng thái sẽ chuyển sang 'Đã cọc (Confirmed)'.",
+            "Xác nhận đặt cọc", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (confirm != DialogResult.Yes) return;
+
+        _btnConfirmDepositTab.Enabled = false;
+        Cursor = Cursors.WaitCursor;
+
+        try
+        {
+            await BookingApiService.ConfirmDepositAsync(bookingId, depositAmount);
+        }
+        catch (ApiException ex)
+        {
+            MessageBox.Show(ex.Message, "Không thể xác nhận cọc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _btnConfirmDepositTab.Enabled = true;
+            return;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi kết nối khi xác nhận đặt cọc: {ex.Message}", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _btnConfirmDepositTab.Enabled = true;
+            return;
+        }
+        finally
+        {
+            if (!IsDisposed) Cursor = Cursors.Default;
+        }
+
+        _initialCell.VisualStatus = "Confirmed";
+        ResultCell = _initialCell;
+        HasDataChanged = true;
+
+        MessageBox.Show($"Đã xác nhận nhận cọc {depositAmount:N0} VNĐ cho đơn '{_activeBookingCode}'!\nĐơn đã sẵn sàng Check-in.",
+            "Xác nhận cọc thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+        DialogResult = DialogResult.OK;
+        Close();
     }
 
     private async Task ExecuteCheckInAsync()
