@@ -51,6 +51,10 @@ export function resolveUserContext(req) {
     ? envSecret
     : '';
 
+  if (token && !secret) {
+    console.warn('[authRole] Thiếu JWT_SECRET_KEY trong .env nên không thể xác thực JWT -> tạm hạ quyền về CUSTOMER.');
+  }
+
   if (token && secret) {
     try {
       const payload = verifyHs256Jwt(token, secret);
@@ -76,8 +80,9 @@ export function resolveUserContext(req) {
           source: 'JWT',
         };
       }
+      console.warn('[authRole] JWT không hợp lệ hoặc sai JWT_SECRET_KEY (lưu ý đặt trong dấu ngoặc kép nếu key có ký tự #) -> hạ quyền về CUSTOMER.');
     } catch {
-      // Token lỗi hoặc giả mạo -> hạ về CUSTOMER
+      console.warn('[authRole] Lỗi khi giải mã JWT -> hạ quyền về CUSTOMER.');
     }
   }
 

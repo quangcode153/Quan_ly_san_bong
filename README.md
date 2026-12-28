@@ -33,7 +33,7 @@ Trước khi cài đặt, đảm bảo máy đã cài đủ:
    DB_PASSWORD=
    GROQ_API_KEY=your_groq_api_key_here
    GROQ_MODEL=qwen/qwen3.8-27b
-   JWT_SECRET_KEY=BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#
+   JWT_SECRET_KEY="BTLtrucQuan_Default_SuperSecret_Key_2026_ChangeInProd!@#"
    ```
    - **Lấy `GROQ_API_KEY` miễn phí** tại: https://console.groq.com/keys để bật chế độ AI thông minh (Groq Cloud). Nếu chưa có key, Chatbot vẫn chạy bình thường ở chế độ **Rule-Based Offline**.
    - Nếu SQL Server dùng instance Express, đổi `DB_SERVER=.\SQLEXPRESS`.
