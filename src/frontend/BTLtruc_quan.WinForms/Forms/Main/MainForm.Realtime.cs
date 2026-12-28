@@ -22,6 +22,7 @@ public partial class MainForm : Form
         base.OnShown(e);
         await CheckBackendHealthAsync();
         await Task.WhenAll(
+            LoadGlobalBranchesAsync(),
             LoadMatrixDataAsync(),
             LoadDashboardOverviewAsync(),
             InitializeRealtimeAsync()

@@ -45,6 +45,8 @@ public partial class MainForm : Form
     private Label _lblUserShift = null!;
     private StatusBadge _badgeShiftStatus = null!;
     private ComboBox? _cboGlobalBranchSelector;
+    private readonly List<BranchDto> _globalBranches = new();
+    private bool _isUpdatingBranchSelector;
     private Panel? _pnlHeaderTitleContainer;
     private FlowLayoutPanel? _pnlHeaderRightContainer;
     private bool _isSidebarCompact = false;
@@ -433,29 +435,24 @@ public partial class MainForm : Form
         _cboGlobalBranchSelector = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = DpiHelper.Scale(175, factor),
+            Width = DpiHelper.Scale(230, factor),
             Font = new Font("Segoe UI", Math.Max(8f, 8.5f * factor), FontStyle.Regular),
             Margin = new Padding(0, DpiHelper.Scale(5, factor), DpiHelper.Scale(8, factor), 0),
-            Visible = false
+            Visible = false,
+            DisplayMember = nameof(BranchComboItem.Display),
+            ValueMember = nameof(BranchComboItem.Id)
         };
-        _cboGlobalBranchSelector.Items.AddRange(new object[]
-        {
-            "Chi nhánh Cầu Giấy (CN1)",
-            "Chi nhánh Quận 7 (CN2)"
-        });
-        _cboGlobalBranchSelector.SelectedIndex = UserSession.BranchId == 2 ? 1 : 0;
+        _cboGlobalBranchSelector.Items.Add(new BranchComboItem(
+            UserSession.BranchId > 0 ? UserSession.BranchId : 1,
+            string.IsNullOrWhiteSpace(UserSession.BranchName) ? "Cụm Sân Thể Thao Cầu Giấy" : UserSession.BranchName));
+        _cboGlobalBranchSelector.SelectedIndex = 0;
         _cboGlobalBranchSelector.SelectedIndexChanged += async (s, e) =>
         {
-            if (_cboGlobalBranchSelector.SelectedIndex == 0)
-            {
-                UserSession.BranchId = 1;
-                UserSession.BranchName = "Cụm Sân Thể Thao Cầu Giấy";
-            }
-            else
-            {
-                UserSession.BranchId = 2;
-                UserSession.BranchName = "SportChain - Chi nhánh Quận 7";
-            }
+            if (_isUpdatingBranchSelector || _cboGlobalBranchSelector.SelectedItem is not BranchComboItem selected)
+                return;
+
+            UserSession.BranchId = selected.Id;
+            UserSession.BranchName = selected.Name;
             UpdateDynamicBranchLabels();
             await LoadMatrixDataAsync();
             await LoadBookingsDataAsync();
@@ -727,15 +724,81 @@ public partial class MainForm : Form
 
     private void SyncBranchNameFromId()
     {
-        if (UserSession.BranchId <= 1)
+        if (UserSession.BranchId <= 0)
         {
             UserSession.BranchId = 1;
-            UserSession.BranchName = "Cụm Sân Thể Thao Cầu Giấy";
         }
-        else if (UserSession.BranchId == 2)
+
+        var matched = _globalBranches.FirstOrDefault(b => b.Id == UserSession.BranchId);
+        if (matched != null)
         {
-            UserSession.BranchName = "SportChain - Chi nhánh Quận 7";
+            UserSession.BranchName = matched.Name;
         }
+        else if (string.IsNullOrWhiteSpace(UserSession.BranchName))
+        {
+            UserSession.BranchName = UserSession.BranchId == 2
+                ? "SportChain - Chi nhánh Quận 7"
+                : "Cụm Sân Thể Thao Cầu Giấy";
+        }
+    }
+
+    private async Task LoadGlobalBranchesAsync()
+    {
+        if (_cboGlobalBranchSelector == null || !IsSuperAdminRole(UserSession.Role))
+            return;
+
+        try
+        {
+            var branches = await BranchAdminApiService.GetBranchesAsync();
+            if (IsDisposed || Disposing || branches == null || branches.Count == 0)
+                return;
+
+            _globalBranches.Clear();
+            _globalBranches.AddRange(branches.OrderBy(b => b.Id));
+
+            _isUpdatingBranchSelector = true;
+            try
+            {
+                _cboGlobalBranchSelector.Items.Clear();
+                int selectedIndex = 0;
+                for (int i = 0; i < _globalBranches.Count; i++)
+                {
+                    var b = _globalBranches[i];
+                    _cboGlobalBranchSelector.Items.Add(new BranchComboItem(b.Id, b.Name));
+                    if (b.Id == UserSession.BranchId)
+                    {
+                        selectedIndex = i;
+                    }
+                }
+
+                if (_cboGlobalBranchSelector.Items.Count > 0)
+                {
+                    _cboGlobalBranchSelector.SelectedIndex = selectedIndex;
+                    if (_cboGlobalBranchSelector.SelectedItem is BranchComboItem current)
+                    {
+                        UserSession.BranchId = current.Id;
+                        UserSession.BranchName = current.Name;
+                        if (_lblSidebarFooter != null)
+                        {
+                            _lblSidebarFooter.Text = $"Chi nhánh: {UserSession.BranchName}\nSportChain v1.0 • .NET 8 WinForms";
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _isUpdatingBranchSelector = false;
+            }
+        }
+        catch
+        {
+            // Giữ danh sách fallback hiện tại nếu chưa kết nối được API
+        }
+    }
+
+    private sealed record BranchComboItem(int Id, string Name)
+    {
+        public string Display => $"[CN{Id}] {Name}";
     }
 
     private void UpdateDynamicBranchLabels()
