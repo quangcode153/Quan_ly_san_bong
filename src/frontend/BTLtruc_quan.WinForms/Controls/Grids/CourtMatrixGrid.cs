@@ -233,12 +233,13 @@ public class CourtMatrixGrid : ScrollableControl
                     continue;
 
                 CourtTimeSlotCellDto? cellData = c < rowData.Cells.Count ? rowData.Cells[c] : null;
+                TimeSlotDto? slotData = c < _data.TimeSlots.Count ? _data.TimeSlots[c] : null;
                 var cellRect = new Rectangle(cellX, cellY, cellW, cellH);
 
                 bool isHovered = (r == _hoveredRow && c == _hoveredCol);
                 bool isSelected = _selectedIndices.Contains((r, c));
 
-                DrawCourtCell(g, cellRect, cellData, isHovered, isSelected, factor);
+                DrawCourtCell(g, cellRect, cellData, slotData, isHovered, isSelected, factor);
             }
         }
 
@@ -312,7 +313,7 @@ public class CourtMatrixGrid : ScrollableControl
     /// <summary>
     /// Vẽ ô ca sân đơn lẻ với bảng màu SportChain theo trạng thái VisualStatus
     /// </summary>
-    private void DrawCourtCell(Graphics g, Rectangle bounds, CourtTimeSlotCellDto? cell, bool isHovered, bool isSelected, float factor)
+    private void DrawCourtCell(Graphics g, Rectangle bounds, CourtTimeSlotCellDto? cell, TimeSlotDto? slot, bool isHovered, bool isSelected, float factor)
     {
         // Margin nhỏ 2px quanh ô để tạo cảm giác dạng thẻ phẳng rời rạc
         int margin = Math.Max(1, DpiHelper.Scale(2, factor));
@@ -333,8 +334,9 @@ public class CourtMatrixGrid : ScrollableControl
         }
 
         string status = cell.VisualStatus ?? "Available";
-        Color statusColor = UITheme.GetStatusColor(status);
-        Color lightBgColor = UITheme.GetStatusLightColor(status);
+        bool isPastAvailable = IsPastAvailableCell(cell, slot);
+        Color statusColor = isPastAvailable ? Color.FromArgb(148, 163, 184) : UITheme.GetStatusColor(status);
+        Color lightBgColor = isPastAvailable ? ColorTranslator.FromHtml("#F1F5F9") : UITheme.GetStatusLightColor(status);
 
         // 1. Tô màu nền ô
         using (var bgBrush = new SolidBrush(lightBgColor))
@@ -375,7 +377,14 @@ public class CourtMatrixGrid : ScrollableControl
         switch (status.ToLowerInvariant())
         {
             case "available" or "trong":
-                DrawAvailableCellContent(g, contentX, innerRect.Y + DpiHelper.Scale(6, factor), contentW, innerRect.Height, cell, factor);
+                if (isPastAvailable)
+                {
+                    DrawPastAvailableCellContent(g, contentX, innerRect.Y + DpiHelper.Scale(6, factor), factor);
+                }
+                else
+                {
+                    DrawAvailableCellContent(g, contentX, innerRect.Y + DpiHelper.Scale(6, factor), contentW, innerRect.Height, cell, factor);
+                }
                 break;
 
             case "pendingpayment" or "chococ":
@@ -413,6 +422,25 @@ public class CourtMatrixGrid : ScrollableControl
         using var priceBrush = new SolidBrush(UITheme.TextSecondary);
         int priceY = y + DpiHelper.Scale(26, factor);
         g.DrawString(priceText, priceFont, priceBrush, x, priceY);
+    }
+
+    private static void DrawPastAvailableCellContent(Graphics g, int x, int y, float factor)
+    {
+        using var statusFont = new Font("Segoe UI Semibold", Math.Max(7.5f, 8f * factor), FontStyle.Bold);
+        using var statusBrush = new SolidBrush(Color.FromArgb(100, 116, 139));
+        g.DrawString("QUA GIỜ", statusFont, statusBrush, x, y);
+
+        using var subFont = new Font("Segoe UI", Math.Max(6.8f, 7.5f * factor), FontStyle.Regular);
+        using var subBrush = new SolidBrush(Color.FromArgb(148, 163, 184));
+        g.DrawString("Đã qua giờ đặt", subFont, subBrush, x, y + DpiHelper.Scale(24, factor));
+    }
+
+    private static bool IsPastAvailableCell(CourtTimeSlotCellDto cell, TimeSlotDto? slot)
+    {
+        if (slot == null) return false;
+        bool isAvailable = string.Equals(cell.VisualStatus, "Available", StringComparison.OrdinalIgnoreCase)
+                           || string.IsNullOrEmpty(cell.VisualStatus);
+        return isAvailable && (cell.BookingDate.Date + slot.EndTime <= DateTime.Now);
     }
 
     private void DrawPendingCellContent(Graphics g, int x, int y, int w, int h, CourtTimeSlotCellDto cell, float factor)
@@ -768,7 +796,13 @@ public class CourtMatrixGrid : ScrollableControl
                 var row = _data.Rows[r];
                 var timeSlot = _data.TimeSlots[c];
                 var args = new CourtCellClickedEventArgs(cell, row, timeSlot, MouseButtons.Left);
-                
+
+                if (IsPastAvailableCell(cell, timeSlot))
+                {
+                    BookingRequested?.Invoke(this, args);
+                    return;
+                }
+
                 CellDoubleClicked?.Invoke(this, args);
 
                 if (string.Equals(cell.VisualStatus, "Available", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(cell.VisualStatus))
