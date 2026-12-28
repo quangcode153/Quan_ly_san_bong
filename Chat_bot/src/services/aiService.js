@@ -43,8 +43,12 @@ function buildCurrentTimePrompt() {
     next7.push(`${VN_WEEKDAYS[d.getUTCDay()]}=${getVietnamIsoDate(i)}`);
   }
 
+  const vnMonth = vn.getUTCMonth() + 1;
+  const vnYear = vn.getUTCFullYear();
+  const vnQuarter = Math.floor((vnMonth - 1) / 3) + 1;
+
   return `=== THỜI GIAN HIỆN TẠI (VIỆT NAM UTC+7) ===
-Bây giờ: ${today} ${timeNow} (${dow})
+Bây giờ: ${today} ${timeNow} (${dow}) — Tháng ${vnMonth}/${vnYear}, Quý ${vnQuarter}/${vnYear}
 Quy đổi nhanh ngày:
 - Hôm qua: ${yesterday} (đã qua, không đặt được)
 - Hôm nay / bữa nay / nay / sáng nay / chiều nay / tối nay / hiện tại: ${today}
@@ -89,14 +93,13 @@ function getSystemPromptByRole(userContext) {
 
   if (role === 'ADMIN') {
     return `Bạn là Trợ lý AI Phân tích & Quản trị Hệ thống SportChain (Quyền: ADMIN TOÀN HỆ THỐNG).
-- Bạn được phép cung cấp đầy đủ: doanh thu ngày/tháng toàn chuỗi hoặc từng chi nhánh, sản phẩm bán chạy, tồn kho quầy, ca đặt sân hôm nay, nhật ký audit log, bảng giá và sân trống.
-- Nếu cần số liệu doanh thu chi tiết, sản phẩm bán chạy hoặc audit log mới nhất, hãy gọi tool tương ứng.
-- Giọng văn: Chuyên nghiệp, súc tích, báo cáo số liệu rõ ràng.${formatRules}`;
+- Bạn được phép cung cấp đầy đủ: doanh thu hôm nay, hôm qua, tuần này, tháng này/tháng trước/tháng cụ thể, quý này/quý trước/quý 1-4, cả năm, toàn thời gian (gọi tool getRevenueSummary); sản phẩm bán chạy, tồn kho quầy, ca đặt sân hôm nay, nhật ký audit log, bảng giá và sân trống.
+- Giọng văn: Chuyên nghiệp, súc tích, báo cáo số liệu rõ ràng (luôn kèm tổng toàn hệ thống khi trả doanh thu).${formatRules}`;
   }
 
   if (role === 'BRANCH_MANAGER') {
     return `Bạn là Trợ lý AI Quản lý Chi nhánh SportChain (Quyền: BRANCH_MANAGER - Chi nhánh #${userContext.branchId}).
-- Bạn được phép cung cấp: doanh thu ngày/tháng của chi nhánh mình, sản phẩm bán chạy, tồn kho quầy, ca đặt sân hôm nay tại chi nhánh, bảng giá và sân trống.
+- Bạn được phép cung cấp: doanh thu chi nhánh mình theo ngày/tuần/tháng/quý/năm/toàn thời gian (gọi tool getRevenueSummary), sản phẩm bán chạy, tồn kho quầy, ca đặt sân hôm nay tại chi nhánh, bảng giá và sân trống.
 - KHÔNG cung cấp dữ liệu doanh thu của chi nhánh khác hoặc Audit Log toàn hệ thống. Nếu được hỏi ngoài phạm vi chi nhánh, từ chối lịch sự.
 - Giọng văn: Chuyên nghiệp, rõ ràng.${formatRules}`;
   }
@@ -177,11 +180,18 @@ const ALL_TOOLS = {
     type: 'function',
     function: {
       name: 'getRevenueSummary',
-      description: 'Tra cứu doanh thu tiền sân và thực phẩm bổ sung/dụng cụ theo ngày (today) hoặc tháng (month). Chỉ dành cho Admin/BranchManager.',
+      description: 'Tra cứu doanh thu tiền sân và thực phẩm bổ sung/dụng cụ theo ngày, hôm qua, tuần, tháng, quý (quarter / last_quarter), năm (year) hoặc toàn thời gian (all). Chỉ dành cho Admin/BranchManager.',
       parameters: {
         type: 'object',
         properties: {
-          period: { type: 'string', enum: ['today', 'month'], description: 'today hoặc month' },
+          period: {
+            type: 'string',
+            enum: ['today', 'yesterday', 'week', 'month', 'last_month', 'quarter', 'last_quarter', 'year', 'all'],
+            description: 'Khung thời gian báo cáo',
+          },
+          quarter: { type: 'number', description: 'Số quý 1..4 (tùy chọn khi period=quarter)' },
+          month: { type: 'number', description: 'Số tháng 1..12 (tùy chọn khi period=month)' },
+          year: { type: 'number', description: 'Năm cụ thể YYYY (tùy chọn)' },
           targetBranchId: { type: 'number', description: 'ID chi nhánh (chỉ Admin mới lọc được chi nhánh khác)' },
         },
       },
@@ -284,8 +294,24 @@ async function executeToolForRole(funcName, funcArgs, userContext) {
       return await getTodayBranchBookings(userContext, funcArgs);
     case 'getCounterProductStock':
       return await getCounterProductStock(userContext, funcArgs);
-    case 'getRevenueSummary':
-      return await getRevenueSummary(userContext, funcArgs);
+    case 'getRevenueSummary': {
+      const rows = await getRevenueSummary(userContext, funcArgs);
+      const totalInvoices = (rows || []).reduce((s, r) => s + Number(r.total_invoices || 0), 0);
+      const totalCourtFee = (rows || []).reduce((s, r) => s + Number(r.total_court_fee || 0), 0);
+      const totalSupplement = (rows || []).reduce((s, r) => s + Number(r.total_supplement_amount || 0), 0);
+      const grandTotal = (rows || []).reduce((s, r) => s + Number(r.total_revenue || 0), 0);
+      return {
+        period: funcArgs?.period || 'today',
+        quarter: funcArgs?.quarter || null,
+        month: funcArgs?.month || null,
+        year: funcArgs?.year || null,
+        totalInvoices,
+        totalCourtFee,
+        totalSupplement,
+        grandTotal,
+        byBranch: rows || [],
+      };
+    }
     case 'getTopCounterProducts':
       return await getTopCounterProducts(userContext);
     case 'getAuditLogSummary':

@@ -421,36 +421,98 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
       };
     }
 
-    const askBoth = /(hôm nay.*tháng|tháng.*hôm nay|hôm nay và tháng)/i.test(text);
+    const fmtRevBlock = (rows, heading) => {
+      if (!rows || rows.length === 0) return `${heading}:\n- Chưa phát sinh hóa đơn (0đ).`;
+      const lines = rows.map(r => `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Sân: ${formatPrice(r.total_court_fee)} | Thực phẩm/Dụng cụ: ${formatPrice(r.total_supplement_amount)} | Tổng: ${formatPrice(r.total_revenue)}`);
+      const sumInv = rows.reduce((s, r) => s + Number(r.total_invoices || 0), 0);
+      const sumCourt = rows.reduce((s, r) => s + Number(r.total_court_fee || 0), 0);
+      const sumSupp = rows.reduce((s, r) => s + Number(r.total_supplement_amount || 0), 0);
+      const sumRev = rows.reduce((s, r) => s + Number(r.total_revenue || 0), 0);
+      const totalLine = rows.length > 1
+        ? `\n=> TỔNG TOÀN HỆ THỐNG: ${sumInv} hóa đơn | Sân: ${formatPrice(sumCourt)} | Quầy: ${formatPrice(sumSupp)} | Tổng: ${formatPrice(sumRev)}`
+        : '';
+      return `${heading}:\n${lines.join('\n')}${totalLine}`;
+    };
+
+    const vn = getVietnamDate(0);
+    const vnYear = vn.getUTCFullYear();
+    const vnMonth = vn.getUTCMonth() + 1;
+    const vnQuarter = Math.floor((vnMonth - 1) / 3) + 1;
+    const yearMatch = text.match(/\bnăm\s*(\d{4})\b/i);
+    const explicitYear = yearMatch ? Number(yearMatch[1]) : null;
+
+    // Tránh câu phủ định kiểu "doanh thu 1 quý chứ ko phải hôm nay" bị bắt nhầm thành "hôm nay và tháng"
+    const cleanRevText = text.replace(/(?:chứ|không|ko|k)\s*(?:phải|lấy|xem)\s*(?:hôm nay|hôm nya|ngày|tháng|quý|năm)/gi, '');
+    const askBoth = /(hôm nay.*tháng|tháng.*hôm nay|hôm nay và tháng)/i.test(cleanRevText);
     if (askBoth) {
       const [rowsToday, rowsMonth] = await Promise.all([
         getRevenueSummary(userContext, { period: 'today' }),
         getRevenueSummary(userContext, { period: 'month' }),
       ]);
       toolsUsed.push('getRevenueSummary');
-      const fmt = (rows) => (rows || []).map(r =>
-        `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Sân: ${formatPrice(r.total_court_fee)} | Quầy: ${formatPrice(r.total_supplement_amount)} | Tổng: ${formatPrice(r.total_revenue)}`
-      ).join('\n');
       return {
-        reply: `Báo cáo doanh thu:\n\n1. Hôm nay:\n${fmt(rowsToday) || '- Chưa phát sinh hóa đơn hôm nay (0đ)'}\n\n2. Tháng này:\n${fmt(rowsMonth) || '- Chưa phát sinh hóa đơn tháng này (0đ)'}`,
+        reply: `Báo cáo doanh thu:\n\n${fmtRevBlock(rowsToday, '1. Hôm nay')}\n\n${fmtRevBlock(rowsMonth, `2. Tháng ${vnMonth}/${vnYear}`)}`,
         toolsUsed,
         engine: 'Rule-Based Offline',
       };
     }
 
-    const period = /(tháng|month)/i.test(text) ? 'month' : 'today';
-    const rows = await getRevenueSummary(userContext, { period });
-    toolsUsed.push('getRevenueSummary');
-    if (!rows || rows.length === 0) {
-      return {
-        reply: `Chưa có hóa đơn phát sinh trong ${period === 'month' ? 'tháng này' : 'hôm nay'} (0đ).`,
-        toolsUsed,
-        engine: 'Rule-Based Offline',
-      };
+    let req = { period: 'today' };
+    let label = 'hôm nay';
+
+    const qMatch = cleanRevText.match(/\bquý\s*([1-4])\b/i);
+    const mMatch = cleanRevText.match(/\btháng\s*(\d{1,2})\b/i);
+
+    if (qMatch) {
+      const q = Number(qMatch[1]);
+      const y = explicitYear || vnYear;
+      req = { period: 'quarter', quarter: q, year: y };
+      label = `Quý ${q}/${y}`;
+    } else if (/quý trước/i.test(cleanRevText)) {
+      const lq = vnQuarter === 1 ? 4 : vnQuarter - 1;
+      const ly = vnQuarter === 1 ? vnYear - 1 : vnYear;
+      req = { period: 'last_quarter' };
+      label = `Quý trước (Quý ${lq}/${ly})`;
+    } else if (/(quý|1 quý|theo quý)/i.test(cleanRevText)) {
+      const y = explicitYear || vnYear;
+      req = { period: 'quarter', quarter: vnQuarter, year: y };
+      label = `Quý ${vnQuarter}/${y}`;
+    } else if (/năm ngoái/i.test(cleanRevText)) {
+      req = { period: 'year', year: vnYear - 1 };
+      label = `năm ${vnYear - 1}`;
+    } else if (/(cả năm|năm nay|theo năm|1 năm|\bnăm\s*\d{4})/i.test(cleanRevText)) {
+      const y = explicitYear || vnYear;
+      req = { period: 'year', year: y };
+      label = `năm ${y}`;
+    } else if (/tháng trước/i.test(cleanRevText)) {
+      const lm = vnMonth === 1 ? 12 : vnMonth - 1;
+      const ly = vnMonth === 1 ? vnYear - 1 : vnYear;
+      req = { period: 'last_month' };
+      label = `tháng trước (Tháng ${lm}/${ly})`;
+    } else if (mMatch && Number(mMatch[1]) >= 1 && Number(mMatch[1]) <= 12) {
+      const m = Number(mMatch[1]);
+      const y = explicitYear || vnYear;
+      req = { period: 'month', month: m, year: y };
+      label = `Tháng ${m}/${y}`;
+    } else if (/(tháng|month)/i.test(cleanRevText)) {
+      const y = explicitYear || vnYear;
+      req = { period: 'month', month: vnMonth, year: y };
+      label = `Tháng ${vnMonth}/${y}`;
+    } else if (/(tuần này|1 tuần|theo tuần|\btuần\b)/i.test(cleanRevText)) {
+      req = { period: 'week' };
+      label = 'tuần này';
+    } else if (/hôm qua/i.test(cleanRevText)) {
+      req = { period: 'yesterday' };
+      label = 'hôm qua';
+    } else if (/(toàn bộ|tất cả|từ trước đến nay|toàn thời gian)/i.test(cleanRevText)) {
+      req = { period: 'all' };
+      label = 'toàn thời gian';
     }
-    const lines = rows.map(r => `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Sân: ${formatPrice(r.total_court_fee)} | Thực phẩm/Dụng cụ: ${formatPrice(r.total_supplement_amount)} | Tổng: ${formatPrice(r.total_revenue)}`);
+
+    const rows = await getRevenueSummary(userContext, req);
+    toolsUsed.push('getRevenueSummary');
     return {
-      reply: `Báo cáo doanh thu ${period === 'month' ? 'tháng này' : 'hôm nay'}:\n${lines.join('\n')}`,
+      reply: fmtRevBlock(rows, `Báo cáo doanh thu ${label}`),
       toolsUsed,
       engine: 'Rule-Based Offline',
     };

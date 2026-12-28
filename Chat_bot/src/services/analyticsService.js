@@ -1,4 +1,5 @@
 import { executeQuery } from '../config/db.js';
+import { getVietnamNow, getVietnamIsoDate } from './inventoryService.js';
 
 function assertRole(userContext, allowedRoles) {
   const role = userContext?.role || 'CUSTOMER';
@@ -73,8 +74,12 @@ export async function getCounterProductStock(userContext, { keyword = '' } = {})
 
 /**
  * [BRANCH_MANAGER, ADMIN] Báo cáo doanh thu từ bảng invoices (tiền sân + thực phẩm bổ sung/dụng cụ)
+ * Hỗ trợ period: today, yesterday, week, month, last_month, quarter, last_quarter, year, all
  */
-export async function getRevenueSummary(userContext, { period = 'today', targetBranchId = null } = {}) {
+export async function getRevenueSummary(
+  userContext,
+  { period = 'today', targetBranchId = null, year = null, quarter = null, month = null } = {}
+) {
   assertRole(userContext, ['BRANCH_MANAGER', 'ADMIN']);
 
   // BRANCH_MANAGER bị khóa cứng chỉ xem chi nhánh của chính mình
@@ -82,10 +87,45 @@ export async function getRevenueSummary(userContext, { period = 'today', targetB
     ? (targetBranchId ? Number(targetBranchId) : null)
     : Number(userContext.branchId || 1);
 
+  const vn = getVietnamNow();
+  const vnYear = vn.getUTCFullYear();
+  const vnMonth = vn.getUTCMonth() + 1;
+  const vnQuarter = Math.floor((vnMonth - 1) / 3) + 1;
+  const todayIso = getVietnamIsoDate(0);
+  const yesterdayIso = getVietnamIsoDate(-1);
+  const p = String(period || 'today').toLowerCase().trim();
+
   const branchClause = effectiveBranchId ? `AND i.branch_id = ${effectiveBranchId}` : '';
-  const dateClause = period === 'month'
-    ? `AND YEAR(i.issued_at) = YEAR(GETDATE()) AND MONTH(i.issued_at) = MONTH(GETDATE())`
-    : `AND CAST(i.issued_at AS date) = CAST(GETDATE() AS date)`;
+  let dateClause = `AND CAST(i.issued_at AS date) = '${todayIso}'`;
+
+  if (p === 'yesterday') {
+    dateClause = `AND CAST(i.issued_at AS date) = '${yesterdayIso}'`;
+  } else if (p === 'week') {
+    const monOffset = (vn.getUTCDay() + 6) % 7;
+    const weekStartIso = getVietnamIsoDate(-monOffset);
+    dateClause = `AND CAST(i.issued_at AS date) >= '${weekStartIso}' AND CAST(i.issued_at AS date) <= '${todayIso}'`;
+  } else if (p === 'last_month') {
+    const lm = vnMonth === 1 ? 12 : vnMonth - 1;
+    const ly = vnMonth === 1 ? vnYear - 1 : vnYear;
+    dateClause = `AND YEAR(i.issued_at) = ${ly} AND MONTH(i.issued_at) = ${lm}`;
+  } else if (p === 'month') {
+    const m = (month && Number(month) >= 1 && Number(month) <= 12) ? Number(month) : vnMonth;
+    const y = (year && Number(year) >= 2000 && Number(year) <= 2100) ? Number(year) : vnYear;
+    dateClause = `AND YEAR(i.issued_at) = ${y} AND MONTH(i.issued_at) = ${m}`;
+  } else if (p === 'last_quarter') {
+    const lq = vnQuarter === 1 ? 4 : vnQuarter - 1;
+    const ly = vnQuarter === 1 ? vnYear - 1 : vnYear;
+    dateClause = `AND YEAR(i.issued_at) = ${ly} AND DATEPART(QUARTER, i.issued_at) = ${lq}`;
+  } else if (p === 'quarter') {
+    const q = (quarter && Number(quarter) >= 1 && Number(quarter) <= 4) ? Number(quarter) : vnQuarter;
+    const y = (year && Number(year) >= 2000 && Number(year) <= 2100) ? Number(year) : vnYear;
+    dateClause = `AND YEAR(i.issued_at) = ${y} AND DATEPART(QUARTER, i.issued_at) = ${q}`;
+  } else if (p === 'year') {
+    const y = (year && Number(year) >= 2000 && Number(year) <= 2100) ? Number(year) : vnYear;
+    dateClause = `AND YEAR(i.issued_at) = ${y}`;
+  } else if (p === 'all') {
+    dateClause = '';
+  }
 
   const sql = `
     SELECT
@@ -101,6 +141,7 @@ export async function getRevenueSummary(userContext, { period = 'today', targetB
       ${branchClause}
       ${dateClause}
     GROUP BY br.name
+    ORDER BY br.name ASC
   `;
 
   return await executeQuery(sql, {});
