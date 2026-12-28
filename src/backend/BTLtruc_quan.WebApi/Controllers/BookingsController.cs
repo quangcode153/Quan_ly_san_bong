@@ -58,6 +58,12 @@ public class BookingsController : ControllerBase
         var role = User.FindFirstValue(ClaimTypes.Role);
         if (string.Equals(role, "CUSTOMER", StringComparison.OrdinalIgnoreCase) && userId > 0)
         {
+            var vnToday = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date);
+            if (DateOnly.FromDateTime(request.BookingDate.Date) < vnToday)
+            {
+                return BadRequest(ApiResponse<BookingDto>.Fail("Không thể đặt sân cho ngày trong quá khứ.", 400));
+            }
+
             // Đảm bảo đơn do Khách tự đặt luôn gắn với tài khoản đang đăng nhập để xác nhận cọc (không bị 403) và hiện trong Lịch sử
             request.CustomerId = (int)userId;
         }

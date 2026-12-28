@@ -80,6 +80,7 @@ public partial class MainForm : Form
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "dd/MM/yyyy",
             Value = DateTime.Today,
+            MinDate = IsCustomerRole(UserSession.Role) ? DateTime.Today : DateTimePicker.MinimumDateTime,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.5f * factor), FontStyle.Regular),
             Size = new Size(DpiHelper.Scale(125, factor), DpiHelper.Scale(32, factor)),
             Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(16, factor), 0)
@@ -402,6 +403,12 @@ public partial class MainForm : Form
 
         _courtMatrixGrid.BookingRequested += async (s, e) =>
         {
+            if (e.Cell.BookingDate.Date < DateTime.Today)
+            {
+                MessageBox.Show("Không thể đặt sân cho ngày trong quá khứ. Vui lòng chọn từ ngày hôm nay trở đi.", "Ngày không hợp lệ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             int branchId = _fullMatrixData?.BranchId ?? UserSession.BranchId;
             using var dialog = new BookingCreateDialog(e.Cell, e.Row, e.TimeSlot, branchId);
             dialog.ShowDialog(this);

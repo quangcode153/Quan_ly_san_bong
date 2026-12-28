@@ -834,6 +834,21 @@ public partial class MainForm : Form
         {
             _btnNavDashboard.Visible = !isCustomer;
         }
+        if (_dtpDate != null)
+        {
+            if (isCustomer)
+            {
+                if (_dtpDate.Value.Date < DateTime.Today)
+                {
+                    _dtpDate.Value = DateTime.Today;
+                }
+                _dtpDate.MinDate = DateTime.Today;
+            }
+            else
+            {
+                _dtpDate.MinDate = DateTimePicker.MinimumDateTime;
+            }
+        }
         if (_btnNavSchedule != null && !_isSidebarCompact)
         {
             _btnNavSchedule.Text = isCustomer ? "  Đặt sân trực tuyến" : "  Sơ đồ sân trực quan";
