@@ -520,16 +520,12 @@ public static class DbSeedRichExtensions
         if (customers.Count == 0) return;
 
         var activeBranches = allBranches.Where(b => b.Status == BranchStatus.Active).Take(5).ToList();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         // Số đơn mỗi ngày cho từng chi nhánh (mỗi đơn 3 ca) để tạo đường cong Tỷ lệ lấp đầy ~14%-45%
         int[] dailyPattern = { 7, 9, 11, 6, 8, 10, 7, 6, 8, 9, 5, 7, 10, 8 };
 
         foreach (var branch in activeBranches)
         {
-            string markerPrefix = $"BK-CH-{branch.Id}-";
-            if (await context.Bookings.AnyAsync(b => b.Code.StartsWith(markerPrefix)))
-                continue;
-
             var bCourts = await context.Courts
                 .Where(c => c.BranchId == branch.Id && c.Status == CourtStatus.Active && c.DeletedAt == null)
                 .OrderBy(c => c.Id)
@@ -548,6 +544,9 @@ public static class DbSeedRichExtensions
             for (int dOffset = 0; dOffset < dailyPattern.Length; dOffset++)
             {
                 var playDate = today.AddDays(-dOffset);
+                string dayPrefix = $"BK-R-{branch.Id}-{playDate:yyyyMMdd}-";
+                if (await context.Bookings.AnyAsync(b => b.Code.StartsWith(dayPrefix)))
+                    continue;
                 int countForDay = dailyPattern[dOffset];
 
                 var usedPairs = await context.BookingSlots
@@ -576,7 +575,8 @@ public static class DbSeedRichExtensions
                     decimal unitPrice = 180000m + ((k % 3) * 40000m);
                     decimal courtTotal = unitPrice * chosenSlots.Count;
                     decimal deposit = Math.Round(courtTotal * 0.3m, 0);
-                    bool isCompleted = dOffset > 0 || k < countForDay - 1;
+                    bool isHoldingToday = dOffset == 0 && k == countForDay - 1;
+                    bool isCompleted = dOffset > 0 || k < countForDay - 2;
                     var cust = customers[(dOffset + k + (int)branch.Id) % customers.Count];
 
                     var startAtUtc = DateTime.SpecifyKind(playDate.ToDateTime(chosenSlots.First().StartTime), DateTimeKind.Local).ToUniversalTime();
@@ -584,20 +584,20 @@ public static class DbSeedRichExtensions
 
                     var booking = new Booking
                     {
-                        Code = $"BK-CH-{branch.Id}-D{dOffset:D2}-{k + 1:D2}",
+                        Code = $"BK-R-{branch.Id}-{playDate:yyyyMMdd}-{k + 1:D2}",
                         BranchId = branch.Id,
                         CustomerId = cust.Id,
                         PlayDate = playDate,
                         StartAt = startAtUtc,
                         EndAt = endAtUtc,
                         Source = k % 2 == 0 ? BookingSource.Online : BookingSource.Counter,
-                        Status = isCompleted ? BookingStatus.Completed : BookingStatus.Confirmed,
-                        PaymentStatus = isCompleted ? BookingPaymentStatus.Paid : BookingPaymentStatus.Deposited,
+                        Status = isHoldingToday ? BookingStatus.Holding : (isCompleted ? BookingStatus.Completed : BookingStatus.Confirmed),
+                        PaymentStatus = isHoldingToday ? BookingPaymentStatus.Unpaid : (isCompleted ? BookingPaymentStatus.Paid : BookingPaymentStatus.Deposited),
                         SlotAmount = courtTotal,
                         TotalAmount = courtTotal,
                         DepositPercentSnapshot = 30,
                         DepositAmount = deposit,
-                        PaidAmount = isCompleted ? courtTotal : deposit,
+                        PaidAmount = isHoldingToday ? 0m : (isCompleted ? courtTotal : deposit),
                         HoldExpiresAt = DateTime.UtcNow.AddMinutes(15),
                         QrSecret = Guid.NewGuid().ToString("N"),
                         CreatedByUserId = cust.Id,
@@ -632,7 +632,7 @@ public static class DbSeedRichExtensions
                         {
                             BranchId = branch.Id,
                             Booking = booking,
-                            InvoiceNo = $"INV-CH-{branch.Id}-D{dOffset:D2}-{k + 1:D2}",
+                            InvoiceNo = $"INV-R-{branch.Id}-{playDate:yyyyMMdd}-{k + 1:D2}",
                             SaleMode = "BookingBill",
                             CustomerName = cust.FullName,
                             CustomerPhone = cust.Phone ?? "0909111222",

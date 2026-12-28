@@ -21,11 +21,29 @@ public static class NetworkConfig
 
     static NetworkConfig()
     {
+#if DEBUG
         EnvConfigLoader.Load();
         var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", DefaultApiBaseUrl).TrimEnd('/');
         BaseApiUrl = envBaseUrl + "/api";
         RealtimeHubUrl = EnvConfigLoader.Get("SIGNALR_HUB_URL", envBaseUrl + "/hubs/court");
         ChatbotBaseUrl = EnvConfigLoader.Get("CHATBOT_BASE_URL", DefaultChatbotBaseUrl).TrimEnd('/');
+#else
+        var exeEnvPath = Path.Combine(AppContext.BaseDirectory, ".env");
+        if (File.Exists(exeEnvPath))
+        {
+            EnvConfigLoader.Load();
+            var envBaseUrl = EnvConfigLoader.Get("API_BASE_URL", DefaultApiBaseUrl).TrimEnd('/');
+            BaseApiUrl = envBaseUrl + "/api";
+            RealtimeHubUrl = EnvConfigLoader.Get("SIGNALR_HUB_URL", envBaseUrl + "/hubs/court");
+            ChatbotBaseUrl = EnvConfigLoader.Get("CHATBOT_BASE_URL", DefaultChatbotBaseUrl).TrimEnd('/');
+        }
+        else
+        {
+            BaseApiUrl = DefaultApiBaseUrl + "/api";
+            RealtimeHubUrl = DefaultApiBaseUrl + "/hubs/court";
+            ChatbotBaseUrl = DefaultChatbotBaseUrl;
+        }
+#endif
     }
 
     public static string BaseApiUrl { get; set; }
