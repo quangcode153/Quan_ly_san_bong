@@ -509,23 +509,25 @@ public class CourtMatrixGrid : ScrollableControl
             g.DrawString(slotTitle, titleFont, titleBrush, bounds.Left + DpiHelper.Scale(8, factor), titleY);
         }
 
-        // Giờ bắt đầu - Giờ kết thúc
+        // Giờ bắt đầu - Giờ kết thúc (giờ cao điểm dùng màu chàm nhẹ để không nhầm với màu cam "Đã cọc")
+        Color peakColor = ColorTranslator.FromHtml("#4F46E5");
         string timeRange = slot.DisplayName;
         using (var timeFont = new Font("Segoe UI Semibold", Math.Max(7.5f, 8.5f * factor), FontStyle.Bold))
-        using (var timeBrush = new SolidBrush(slot.IsPeakHour ? UITheme.StatusConfirmed : UITheme.TextPrimary))
+        using (var timeBrush = new SolidBrush(slot.IsPeakHour ? peakColor : UITheme.TextPrimary))
         {
             int timeY = bounds.Top + DpiHelper.Scale(26, factor);
             g.DrawString(timeRange, timeFont, timeBrush, bounds.Left + DpiHelper.Scale(8, factor), timeY);
         }
 
-        // Nếu là giờ vàng (Peak hour), vẽ chấm cam nhỏ nhận diện
+        // Nếu là giờ cao điểm (Peak hour), hiển thị nhãn nhỏ "Cao điểm" thay vì chấm cam gây hiểu nhầm "Đã cọc"
         if (slot.IsPeakHour)
         {
-            int dotSize = DpiHelper.Scale(6, factor);
-            int dotX = bounds.Right - dotSize - DpiHelper.Scale(8, factor);
-            int dotY = bounds.Top + DpiHelper.Scale(8, factor);
-            using var peakBrush = new SolidBrush(UITheme.StatusConfirmed);
-            g.FillEllipse(peakBrush, dotX, dotY, dotSize, dotSize);
+            using var peakFont = new Font("Segoe UI", Math.Max(6.5f, 7f * factor), FontStyle.Bold);
+            using var peakBrush = new SolidBrush(peakColor);
+            var tagSize = g.MeasureString("Cao điểm", peakFont);
+            float tagX = bounds.Right - tagSize.Width - DpiHelper.Scale(6, factor);
+            float tagY = bounds.Top + DpiHelper.Scale(6, factor);
+            g.DrawString("Cao điểm", peakFont, peakBrush, tagX, tagY);
         }
     }
 
