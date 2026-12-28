@@ -213,6 +213,7 @@ public class BookingCreateDialog : Form
 
         var request = new CreateBookingRequest
         {
+            CustomerId = MainForm.IsCustomerRole(UserSession.Role) ? UserSession.UserId : null,
             CustomerName = customerName,
             CustomerPhone = customerPhone,
             BranchId = _branchId,

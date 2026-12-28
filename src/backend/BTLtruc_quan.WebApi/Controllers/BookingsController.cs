@@ -55,6 +55,13 @@ public class BookingsController : ControllerBase
         var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         long.TryParse(rawId, out var userId);
 
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        if (string.Equals(role, "CUSTOMER", StringComparison.OrdinalIgnoreCase) && userId > 0)
+        {
+            // Đảm bảo đơn do Khách tự đặt luôn gắn với tài khoản đang đăng nhập để xác nhận cọc (không bị 403) và hiện trong Lịch sử
+            request.CustomerId = (int)userId;
+        }
+
         var result = await _bookingService.CreateBookingAsync(request, userId, cancellationToken);
         if (!result.Success)
         {
