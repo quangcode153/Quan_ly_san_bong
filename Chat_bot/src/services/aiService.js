@@ -5,9 +5,12 @@ import {
   getBranchInfos,
   searchCourts,
   getCourtPrices,
-  checkAvailableSlots,
+  getCourtScheduleOverview,
   getServicesAndEquipment,
   getActivePromotions,
+  getVietnamNow,
+  getVietnamIsoDate,
+  getVietnamTimeHHMM,
 } from './inventoryService.js';
 import {
   getTodayBranchBookings,
@@ -22,6 +25,58 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 dotenv.config({ path: path.join(__dirname, '../../../.env') });
+
+const VN_WEEKDAYS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+function buildCurrentTimePrompt() {
+  const vn = getVietnamNow();
+  const today = getVietnamIsoDate(0);
+  const tomorrow = getVietnamIsoDate(1);
+  const dayAfter = getVietnamIsoDate(2);
+  const yesterday = getVietnamIsoDate(-1);
+  const timeNow = getVietnamTimeHHMM();
+  const dow = VN_WEEKDAYS[vn.getUTCDay()];
+
+  const next7 = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() + 7 * 60 * 60 * 1000 + i * 86400000);
+    next7.push(`${VN_WEEKDAYS[d.getUTCDay()]}=${getVietnamIsoDate(i)}`);
+  }
+
+  return `=== THỜI GIAN HIỆN TẠI (VIỆT NAM UTC+7) ===
+Bây giờ: ${today} ${timeNow} (${dow})
+Quy đổi nhanh ngày:
+- Hôm qua: ${yesterday} (đã qua, không đặt được)
+- Hôm nay / bữa nay / nay / sáng nay / chiều nay / tối nay / hiện tại: ${today}
+- Ngày mai / mai / sáng mai / chiều mai / tối mai: ${tomorrow}
+- Ngày kia / ngày mốt / mốt: ${dayAfter}
+- 7 ngày tới: ${next7.join(', ')}
+QUY TẮC BẮT BUỘC:
+- Khi gọi tool checkAvailableSlots, BẮT BUỘC tự quy đổi "hôm nay", "ngày mai", "ngày kia", "cuối tuần", "sáng mai"... sang YYYY-MM-DD. Nếu người dùng không nêu ngày thì mặc định dùng hôm nay (${today}).
+- TUYỆT ĐỐI KHÔNG hỏi lại người dùng nhập ngày định dạng YYYY-MM-DD!
+- KHÔNG TỰ Ý KHÓA CỨNG branchName = "Cầu Giấy"! Nếu người dùng không nêu tên chi nhánh trong câu hỏi hiện tại (đặc biệt khi đổi sang loại sân mới như "sân pick", "sân cầu", "sân bóng"), PHẢI để trống branchName để tìm trên TẤT CẢ chi nhánh đang hoạt động (Cầu Giấy, Quận 7, Đống Đa, Thủ Đức, Hải Châu).
+- Chỉ liệt kê các ca trong availableByCourt là ca còn trống đặt được. Liệt kê ĐẦY ĐỦ tất cả sân/chi nhánh phù hợp (không bỏ sót sân số 1/số 2 hay chi nhánh khác); gộp gọn các ca liền nhau (vd: 14:00-18:00, 21:00-23:00) để không bị dài dòng hay cắt chữ. Phân biệt rõ ca quá giờ (pastCount / pastSlotsNote), ca đã có người thuê hoặc chờ cọc (occupiedByCourt) và sân bảo trì/tạm khóa (maintenanceCourts).
+- Chủ động GỢI Ý thêm các sân/chi nhánh khác trong otherSuggestions (nếu có) và cuối câu LUÔN hỏi lại khách muốn đặt sân nào, chi nhánh nào, khung giờ nào để hỗ trợ tiếp!`;
+}
+
+function summarizeSlotsByCourt(slots, includeBookingDetail = false) {
+  const map = new Map();
+  for (const s of slots || []) {
+    const key = `${s.branch_name} | ${s.court_name}`;
+    if (!map.has(key)) map.set(key, []);
+    if (includeBookingDetail && s.booking_code) {
+      map.get(key).push(`${s.start_time}-${s.end_time}(${s.slot_state}:${s.booking_code}${s.customer_name ? '/' + s.customer_name : ''})`);
+    } else if (s.slot_state === 'Booked' || s.slot_state === 'Holding' || s.slot_state === 'InUse') {
+      map.get(key).push(`${s.start_time}-${s.end_time}(${s.slot_state})`);
+    } else {
+      map.get(key).push(`${s.start_time}-${s.end_time}`);
+    }
+  }
+  return Array.from(map.entries()).slice(0, 10).map(([court, times]) => ({
+    court,
+    slots: times.join(', '),
+  }));
+}
 
 function getSystemPromptByRole(userContext) {
   const role = userContext?.role || 'CUSTOMER';
@@ -65,13 +120,29 @@ const ALL_TOOLS = {
     type: 'function',
     function: {
       name: 'checkAvailableSlots',
-      description: 'Kiểm tra các khung giờ còn trống theo ngày (YYYY-MM-DD), chi nhánh và loại sân.',
+      description: 'Kiểm tra trạng thái sân theo ngày (YYYY-MM-DD), chi nhánh, loại sân, tên sân cụ thể và khoảng giờ. Trả về riêng ca còn trống (availableByCourt), ca đã có người thuê/chờ cọc (occupiedByCourt), số ca quá giờ (pastCount) và sân bảo trì.',
       parameters: {
         type: 'object',
         properties: {
-          date: { type: 'string', description: 'Ngày cần kiểm tra YYYY-MM-DD' },
-          branchName: { type: 'string', description: 'Tên chi nhánh hoặc quận' },
-          courtType: { type: 'string', description: 'Loại sân' },
+          date: { type: 'string', description: 'Ngày YYYY-MM-DD (mặc định hôm nay theo bảng quy đổi UTC+7)' },
+          branchName: { type: 'string', description: 'Chỉ điền khi người dùng NÊU RÕ chi nhánh trong câu hỏi; để trống "" để tìm trên tất cả chi nhánh đang hoạt động' },
+          courtType: { type: 'string', description: 'Loại sân (vd: 7 người, 5 người, cầu lông, Pickleball)' },
+          courtName: { type: 'string', description: 'Tên sân cụ thể nếu có (vd: 7A, 7B, 5A, cầu lông số 1)' },
+          startHour: { type: 'number', description: 'Giờ bắt đầu lọc 6..22' },
+          endHour: { type: 'number', description: 'Giờ kết thúc lọc 7..23' },
+        },
+      },
+    },
+  },
+  getServicesAndPrices: {
+    type: 'function',
+    function: {
+      name: 'getServicesAndPrices',
+      description: 'Tra cứu đồ uống, thực phẩm, dụng cụ thuê tại quầy và giá niêm yết.',
+      parameters: {
+        type: 'object',
+        properties: {
+          branchName: { type: 'string', description: 'Tên chi nhánh (tùy chọn)' },
         },
       },
     },
@@ -135,10 +206,10 @@ const ALL_TOOLS = {
 };
 
 const ROLE_ALLOWED_TOOL_NAMES = {
-  CUSTOMER: ['checkAvailableSlots'],
-  STAFF: ['checkAvailableSlots', 'getTodayBranchBookings', 'getCounterProductStock'],
-  BRANCH_MANAGER: ['checkAvailableSlots', 'getTodayBranchBookings', 'getCounterProductStock', 'getRevenueSummary', 'getTopCounterProducts'],
-  ADMIN: ['checkAvailableSlots', 'getTodayBranchBookings', 'getCounterProductStock', 'getRevenueSummary', 'getTopCounterProducts', 'getAuditLogSummary'],
+  CUSTOMER: ['checkAvailableSlots', 'getServicesAndPrices'],
+  STAFF: ['checkAvailableSlots', 'getServicesAndPrices', 'getTodayBranchBookings', 'getCounterProductStock'],
+  BRANCH_MANAGER: ['checkAvailableSlots', 'getServicesAndPrices', 'getTodayBranchBookings', 'getCounterProductStock', 'getRevenueSummary', 'getTopCounterProducts'],
+  ADMIN: ['checkAvailableSlots', 'getServicesAndPrices', 'getTodayBranchBookings', 'getCounterProductStock', 'getRevenueSummary', 'getTopCounterProducts', 'getAuditLogSummary'],
 };
 
 function getToolsForRole(role) {
@@ -155,10 +226,59 @@ async function executeToolForRole(funcName, funcArgs, userContext) {
 
   switch (funcName) {
     case 'checkAvailableSlots': {
+      const canSeeBookingDetail = role === 'ADMIN' || role === 'BRANCH_MANAGER' || role === 'STAFF';
       const scopedArgs = role === 'BRANCH_MANAGER'
-        ? { ...funcArgs, branchName: '', branchId: Number(userContext.branchId || 1) }
-        : funcArgs;
-      return await checkAvailableSlots(scopedArgs);
+        ? { ...funcArgs, branchName: '', branchId: Number(userContext.branchId || 1), includeCustomerInfo: canSeeBookingDetail }
+        : { ...funcArgs, includeCustomerInfo: canSeeBookingDetail };
+      const ov = await getCourtScheduleOverview(scopedArgs);
+      const maintNames = [...new Set(ov.maintenance.map(m => `${m.branch_name} | ${m.court_name}`))];
+
+      // Gợi ý thêm sân cùng loại ở chi nhánh khác hoặc loại sân khác đang còn trống
+      let otherSuggestions = [];
+      if (role !== 'BRANCH_MANAGER' && (scopedArgs.branchName || scopedArgs.courtName || ov.available.length === 0)) {
+        const currentKeys = new Set(ov.available.map(s => `${s.branch_name}|${s.court_name}`));
+        const altOv = await getCourtScheduleOverview({
+          date: ov.date,
+          courtType: ov.available.length === 0 ? '' : (scopedArgs.courtType || ''),
+          includeCustomerInfo: false,
+        });
+        const altSet = new Set();
+        for (const s of altOv.available) {
+          const k = `${s.branch_name}|${s.court_name}`;
+          if (currentKeys.has(k)) continue;
+          altSet.add(`${s.branch_name} - ${s.court_name} (${s.court_type})`);
+          if (altSet.size >= 6) break;
+        }
+        otherSuggestions = Array.from(altSet);
+      }
+
+      return {
+        date: ov.date,
+        todayVn: ov.todayVn,
+        currentTimeVn: ov.currentTimeVn,
+        isPastDate: ov.isPastDate,
+        scope: scopedArgs.branchName || (role === 'BRANCH_MANAGER' ? `Chi nhánh #${userContext.branchId}` : 'Tất cả chi nhánh đang hoạt động'),
+        availableCount: ov.available.length,
+        occupiedCount: ov.occupied.length,
+        pastCount: ov.past.length,
+        maintenanceCount: ov.maintenance.length,
+        availableByCourt: summarizeSlotsByCourt(ov.available, false),
+        occupiedByCourt: summarizeSlotsByCourt(ov.occupied, canSeeBookingDetail),
+        pastSlotsNote: ov.isPastDate
+          ? 'Toàn bộ ca của ngày này đã qua trong quá khứ'
+          : (ov.past.length > 0 ? `Có ${ov.past.length} ca đã quá giờ (kết thúc trước/bằng ${ov.currentTimeVn})` : 'Không có ca quá giờ'),
+        maintenanceCourts: maintNames.slice(0, 10),
+        otherSuggestions,
+      };
+    }
+    case 'getServicesAndPrices': {
+      const scopedBranchId = role === 'BRANCH_MANAGER' ? Number(userContext.branchId || 1) : null;
+      const items = await getServicesAndEquipment({ branchName: funcArgs?.branchName || '', branchId: scopedBranchId });
+      return (items || []).slice(0, 15).map(s =>
+        role === 'CUSTOMER'
+          ? { branch: s.branch_name, name: s.name, price: s.price, unit: s.unit }
+          : { branch: s.branch_name, name: s.name, price: s.price, unit: s.unit, stock: s.stock_qty }
+      );
     }
     case 'getTodayBranchBookings':
       return await getTodayBranchBookings(userContext, funcArgs);
@@ -196,65 +316,69 @@ async function getStaticContextPrompt(userContext) {
   try {
     // Quản lý chi nhánh chỉ được nạp dữ liệu của duy nhất 1 chi nhánh họ quản lý
     const scopedBranchId = role === 'BRANCH_MANAGER' ? branchId : null;
-    const [branches, courts, prices, services, promos] = await Promise.all([
+    const [branches, courts, prices, promos] = await Promise.all([
       getBranchInfos({ branchId: scopedBranchId }),
       searchCourts({ branchId: scopedBranchId }),
       getCourtPrices({ branchId: scopedBranchId }),
-      getServicesAndEquipment({ branchId: scopedBranchId }),
       getActivePromotions({ branchId: scopedBranchId }),
     ]);
 
-    const branchLines = (branches || []).map(b => `- ${b.name}: ${b.address} | ĐT: ${b.phone || 'N/A'} | Giờ mở cửa: ${b.open_time} - ${b.close_time} | Trạng thái: ${b.status}`).join('\n');
-    const courtLines = (courts || []).map(c => `- ${c.court_name} (${c.court_type}) | ${c.branch_name} (${c.address}) | Trạng thái: ${c.status}`).join('\n');
-    const priceLines = (prices || []).map(p => `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${Number(p.price || 0).toLocaleString('vi-VN')}đ`).join('\n');
-    const promoLines = (promos || []).map(v => `- Mã ${v.code}: giảm ${v.discount_type === 'percent' ? v.value + '%' : Number(v.value || 0).toLocaleString('vi-VN') + 'đ'}`).join('\n');
-
-    // CUSTOMER không thấy stock_qty nội bộ
-    const serviceLines = (services || []).map(s =>
-      role === 'CUSTOMER'
-        ? `- ${s.branch_name} | ${s.name}: ${Number(s.price || 0).toLocaleString('vi-VN')}đ / ${s.unit}`
-        : `- ${s.branch_name} | ${s.name}: ${Number(s.price || 0).toLocaleString('vi-VN')}đ / ${s.unit} (Tồn: ${s.stock_qty ?? 'N/A'})`
+    const branchLines = (branches || []).map(b =>
+      `- ${b.name} (${b.open_time}-${b.close_time}, ${b.status}): ${b.address}, ĐT ${b.phone || 'N/A'}`
     ).join('\n');
 
+    // Gom sân gọn theo chi nhánh (đã mở TOP 60 để thấy đủ 6 chi nhánh, rút gọn nhãn để tiết kiệm token Groq)
+    const shortType = (t) => String(t || '')
+      .replace('Sân bóng đá 7 người', 'BĐ7')
+      .replace('Sân bóng đá 5 người', 'BĐ5')
+      .replace('Sân cầu lông', 'CL')
+      .replace('Sân Pickleball', 'PB');
+    const courtByBranch = new Map();
+    for (const c of courts || []) {
+      const shortBranch = String(c.branch_name || '').replace('SportChain - Chi nhánh ', '').replace('Cụm Sân Thể Thao ', '');
+      if (!courtByBranch.has(shortBranch)) courtByBranch.set(shortBranch, []);
+      const flag = c.status === 'Maintenance' ? '[BT]' : '';
+      courtByBranch.get(shortBranch).push(`${c.court_name}(${shortType(c.court_type)})${flag}`);
+    }
+    const courtLines = Array.from(courtByBranch.entries())
+      .map(([br, list]) => `- ${br}: ${list.join(', ')}`)
+      .join('\n');
+
+    // Gom gọn bảng giá theo loại sân + khung giờ
+    const priceSet = new Set();
+    for (const p of prices || []) {
+      priceSet.add(`${p.court_type} (${p.day_type}-${p.slot_type}): ${Number(p.price || 0).toLocaleString('vi-VN')}đ`);
+    }
+    const priceLines = Array.from(priceSet).slice(0, 12).map(l => `- ${l}`).join('\n');
+    const promoLines = (promos || []).map(v => `- ${v.code}: giảm ${v.discount_type === 'percent' ? v.value + '%' : Number(v.value || 0).toLocaleString('vi-VN') + 'đ'}`).join('\n');
+
     let context = `
-=== DỮ LIỆU HỆ THỐNG CUNG CẤP CHO VAI TRÒ ${role} ===
-0. THÔNG TIN CHI NHÁNH & GIỜ MỞ/ĐÓNG CỬA:
+=== DỮ LIỆU HỆ THỐNG (${role}) ===
+1. CHI NHÁNH & GIỜ MỞ/ĐÓNG CỬA:
 ${branchLines || '(Chưa có dữ liệu)'}
 
-1. DANH SÁCH SÂN THỂ THAO:
+2. DANH SÁCH SÂN:
 ${courtLines || '(Chưa có dữ liệu)'}
 
-2. BẢNG GIÁ NIÊM YẾT:
+3. BẢNG GIÁ THAM KHẢO:
 ${priceLines || '(Chưa có dữ liệu)'}
 
-3. THỰC PHẨM, ĐỒ UỐNG & DỤNG CỤ TẠI QUẦY:
-${serviceLines || '(Chưa có dữ liệu)'}
-
-4. MÃ GIẢM GIÁ ĐANG ÁP DỤNG:
-${promoLines || '(Hiện chưa có mã giảm giá)'}
+4. MÃ GIẢM GIÁ:
+${promoLines || '(Hiện chưa có)'}
 `;
 
-    // Chỉ STAFF, BRANCH_MANAGER, ADMIN mới có dữ liệu đơn đặt sân hôm nay
-    if (role === 'STAFF' || role === 'BRANCH_MANAGER' || role === 'ADMIN') {
-      const bookings = await getTodayBranchBookings(userContext, {});
-      const bookingLines = (bookings || []).slice(0, 12).map(b =>
-        `- [${b.booking_code}] ${b.branch_name} | ${b.start_time}-${b.end_time} | ${b.status} | Khách: ${b.customer_name}`
-      ).join('\n');
-      context += `\n5. ĐƠN ĐẶT SÂN HÔM NAY:\n${bookingLines || '(Không có đơn đang hoạt động)'}\n`;
-    }
-
-    // Chỉ BRANCH_MANAGER và ADMIN mới được cấp dữ liệu DOANH THU
+    // Chỉ BRANCH_MANAGER và ADMIN mới được cấp dữ liệu DOANH THU tóm tắt
     if (role === 'BRANCH_MANAGER' || role === 'ADMIN') {
       const [revToday, revMonth] = await Promise.all([
         getRevenueSummary(userContext, { period: 'today' }),
         getRevenueSummary(userContext, { period: 'month' }),
       ]);
       const fmtRev = (rows) => (rows || []).map(r =>
-        `- ${r.branch_name}: ${r.total_invoices} hóa đơn | Tiền sân: ${Number(r.total_court_fee || 0).toLocaleString('vi-VN')}đ | Thực phẩm/Dụng cụ: ${Number(r.total_supplement_amount || 0).toLocaleString('vi-VN')}đ | Tổng thu: ${Number(r.total_revenue || 0).toLocaleString('vi-VN')}đ`
+        `- ${r.branch_name}: ${r.total_invoices} HĐ | Tổng: ${Number(r.total_revenue || 0).toLocaleString('vi-VN')}đ`
       ).join('\n');
 
-      context += `\n6. DOANH THU HÔM NAY:\n${fmtRev(revToday) || '- Chưa phát sinh hóa đơn hôm nay (0đ)'}\n`;
-      context += `\n7. DOANH THU THÁNG NÀY:\n${fmtRev(revMonth) || '- Chưa phát sinh hóa đơn tháng này (0đ)'}\n`;
+      context += `\n5. DOANH THU HÔM NAY:\n${fmtRev(revToday) || '- 0đ'}\n`;
+      context += `\n6. DOANH THU THÁNG NÀY:\n${fmtRev(revMonth) || '- 0đ'}\n`;
     }
 
     staticContextCache.set(cacheKey, { text: context, time: now });
@@ -277,15 +401,22 @@ async function callGroqChat(history = [], userMessage, productContext = null, us
   const staticContext = await getStaticContextPrompt(userContext);
   const roleTools = getToolsForRole(role);
 
+  const timePrompt = buildCurrentTimePrompt();
   const messages = [
-    { role: 'system', content: `${systemPrompt}\n${staticContext}` }
+    { role: 'system', content: `${systemPrompt}\n\n${timePrompt}\n${staticContext}` }
   ];
 
-  messages.push(
-    ...history.map(item => ({
+  // Giới hạn 6 lượt lịch sử gần nhất và cắt ngắn nội dung dài để không vượt rate limit token Groq
+  const recentHistory = (history || []).slice(-6).map(item => {
+    const raw = String(item.content || item.text || '');
+    return {
       role: item.role === 'user' ? 'user' : 'assistant',
-      content: item.content || item.text,
-    })),
+      content: raw.length > 400 ? raw.slice(0, 400) + '...' : raw,
+    };
+  });
+
+  messages.push(
+    ...recentHistory,
     { role: 'user', content: userMessage }
   );
 
@@ -305,7 +436,7 @@ async function callGroqChat(history = [], userMessage, productContext = null, us
         tools: roleTools,
         tool_choice: 'auto',
         temperature: 0.3,
-        max_tokens: 650,
+        max_tokens: 1024,
       }),
       signal: AbortSignal.timeout(12000),
     });

@@ -33,7 +33,7 @@ export async function searchCourts({ keyword = '', branchName = '', courtType = 
   const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
 
   const sql = `
-    SELECT TOP 15
+    SELECT TOP 60
       c.id,
       c.name AS court_name,
       ct.name AS court_type,
@@ -56,7 +56,7 @@ export async function searchCourts({ keyword = '', branchName = '', courtType = 
       AND (c.name LIKE @kw OR ct.name LIKE @kw OR b.name LIKE @kw OR b.district LIKE @kw OR @kw = '%%')
       AND (b.name LIKE @br OR b.district LIKE @br OR @br = '%%')
       AND (ct.name LIKE @ct OR @ct = '%%')
-    ORDER BY b.name, ct.name, c.name
+    ORDER BY b.id, ct.id, c.id
   `;
 
   return await executeQuery(sql, { kw, br, ct });
@@ -97,61 +97,198 @@ export async function getCourtPrices({ courtName = '', branchName = '', courtTyp
   return await executeQuery(sql, { cn, br, ct });
 }
 
-function getLocalIsoDate(offsetDays = 0) {
-  const now = new Date();
-  now.setDate(now.getDate() + offsetDays);
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+export function getVietnamNow() {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000);
+}
+
+export function getVietnamIsoDate(offsetDays = 0) {
+  const vn = new Date(Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vn.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
+export function getVietnamTimeHHMM() {
+  const vn = getVietnamNow();
+  const hh = String(vn.getUTCHours()).padStart(2, '0');
+  const mm = String(vn.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function isValidIsoDate(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 /**
- * Kiểm tra khung giờ còn trống theo ngày (YYYY-MM-DD), chi nhánh, loại sân, khoảng giờ
+ * Truy vấn đầy đủ trạng thái từng ca sân khớp 100% logic CourtService.cs & CourtMatrixGrid.cs:
+ * - Occupied: bs.status = 'Active' AND bk.status NOT IN ('Cancelled','Expired','NoShow')
+ *             AND NOT (bk.status = 'Holding' AND bk.hold_expires_at <= GETUTCDATE())
+ * - Maintenance: branch.status = 'Locked' OR court.status = 'Maintenance' OR active slot_block
+ * - Past: targetDate < todayVn OR (targetDate == todayVn AND end_time <= currentTimeVn)
+ * - Available: các ca còn lại thực sự đặt được
  */
-export async function checkAvailableSlots({ date = '', branchName = '', courtType = '', branchId = null, startHour = null, endHour = null } = {}) {
-  const targetDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
-    ? date.trim()
-    : getLocalIsoDate(0);
-  const br = `%${branchName.trim()}%`;
-  const ct = `%${courtType.trim()}%`;
+export async function getCourtScheduleOverview({
+  date = '',
+  branchName = '',
+  courtType = '',
+  courtName = '',
+  branchId = null,
+  startHour = null,
+  endHour = null,
+  includeCustomerInfo = false,
+} = {}) {
+  const todayVn = getVietnamIsoDate(0);
+  const currentTimeVn = getVietnamTimeHHMM();
+  const trimmedDate = String(date || '').trim();
+  const targetDate = isValidIsoDate(trimmedDate) ? trimmedDate : todayVn;
+  const isPastDate = targetDate < todayVn;
+  const isToday = targetDate === todayVn;
+
+  const br = `%${String(branchName || '').trim()}%`;
+  const ct = `%${String(courtType || '').trim()}%`;
+  const cn = `%${String(courtName || '').trim()}%`;
   const branchIdClause = branchId ? `AND b.id = ${Number(branchId)}` : '';
-  const timeClause = (startHour !== null && endHour !== null)
+  const timeClause = (startHour !== null && startHour !== undefined && endHour !== null && endHour !== undefined)
     ? `AND DATEPART(HOUR, ts.start_time) >= ${Number(startHour)} AND DATEPART(HOUR, ts.start_time) < ${Number(endHour)}`
     : '';
 
+  const bookingSelect = includeCustomerInfo
+    ? `occ.booking_code, occ.customer_name,`
+    : `NULL AS booking_code, NULL AS customer_name,`;
+
   const sql = `
-    SELECT TOP 100
+    SELECT
       b.name AS branch_name,
+      b.status AS branch_status,
       c.name AS court_name,
+      c.status AS court_status,
       ct.name AS court_type,
       ts.slot_index,
       CONVERT(varchar(5), ts.start_time, 108) AS start_time,
       CONVERT(varchar(5), ts.end_time, 108) AS end_time,
-      ts.slot_type
+      ts.slot_type,
+      occ.booking_status,
+      ${bookingSelect}
+      CASE
+        WHEN b.status <> 'Active' OR c.status <> 'Active' OR blk.id IS NOT NULL THEN 'Maintenance'
+        WHEN occ.booking_status = 'CheckedIn' THEN 'InUse'
+        WHEN occ.booking_status = 'Holding' THEN 'Holding'
+        WHEN occ.booking_status IS NOT NULL THEN 'Booked'
+        WHEN '${targetDate}' < '${todayVn}' THEN 'Past'
+        WHEN '${targetDate}' = '${todayVn}' AND CONVERT(varchar(5), ts.end_time, 108) <= '${currentTimeVn}' THEN 'Past'
+        ELSE 'Available'
+      END AS slot_state
     FROM courts c
     INNER JOIN branches b ON c.branch_id = b.id
     INNER JOIN court_types ct ON c.court_type_id = ct.id
     INNER JOIN time_slots ts ON ts.branch_id = b.id AND ts.is_active = 1
+    OUTER APPLY (
+      SELECT TOP 1
+        bk.status AS booking_status,
+        bk.code AS booking_code,
+        u.full_name AS customer_name
+      FROM booking_slots bs
+      INNER JOIN bookings bk ON bs.booking_id = bk.id
+      LEFT JOIN users u ON bk.customer_id = u.id
+      WHERE bs.court_id = c.id
+        AND bs.slot_id = ts.id
+        AND bs.slot_date = @targetDate
+        AND bs.status = 'Active'
+        AND bk.status NOT IN ('Cancelled', 'Expired', 'NoShow')
+        AND NOT (bk.status = 'Holding' AND bk.hold_expires_at <= GETUTCDATE())
+      ORDER BY bs.id DESC
+    ) occ
+    OUTER APPLY (
+      SELECT TOP 1 sb.id
+      FROM slot_blocks sb
+      LEFT JOIN time_slots ts_s ON sb.start_slot_id = ts_s.id
+      LEFT JOIN time_slots ts_e ON sb.end_slot_id = ts_e.id
+      WHERE sb.court_id = c.id
+        AND sb.cancelled_at IS NULL
+        AND @targetDate BETWEEN sb.start_date AND sb.end_date
+        AND (sb.start_slot_id IS NULL OR ts.slot_index >= ts_s.slot_index)
+        AND (sb.end_slot_id IS NULL OR ts.slot_index <= ts_e.slot_index)
+    ) blk
     WHERE c.deleted_at IS NULL
       AND b.deleted_at IS NULL
-      AND c.status = 'active'
+      AND ct.deleted_at IS NULL
       ${branchIdClause}
       ${timeClause}
       AND (b.name LIKE @br OR b.district LIKE @br OR @br = '%%')
       AND (ct.name LIKE @ct OR @ct = '%%')
-      AND NOT EXISTS (
-        SELECT 1
-        FROM booking_slots bs
-        WHERE bs.court_id = c.id
-          AND bs.slot_id = ts.id
-          AND bs.slot_date = @targetDate
-          AND bs.status NOT IN ('Cancelled', 'Expired', 'NoShow')
-      )
-    ORDER BY ts.slot_index, b.name, c.name
+      AND (c.name LIKE @cn OR @cn = '%%')
+    ORDER BY b.id, c.id, ts.slot_index
   `;
 
-  return await executeQuery(sql, { targetDate, br, ct });
+  const rows = await executeQuery(sql, { targetDate, br, ct, cn });
+
+  const available = [];
+  const occupied = [];
+  const past = [];
+  const maintenance = [];
+
+  for (const r of rows || []) {
+    switch (r.slot_state) {
+      case 'Available':
+        available.push(r);
+        break;
+      case 'Booked':
+      case 'Holding':
+      case 'InUse':
+        occupied.push(r);
+        break;
+      case 'Past':
+        past.push(r);
+        break;
+      case 'Maintenance':
+        maintenance.push(r);
+        break;
+    }
+  }
+
+  return {
+    date: targetDate,
+    todayVn,
+    currentTimeVn,
+    isPastDate,
+    isToday,
+    rows: rows || [],
+    available,
+    occupied,
+    past,
+    maintenance,
+  };
+}
+
+/**
+ * Kiểm tra khung giờ còn trống thực sự đặt được (loại bỏ ca đã đặt, giữ chỗ còn hạn, bảo trì và ca quá giờ)
+ */
+export async function checkAvailableSlots({
+  date = '',
+  branchName = '',
+  courtType = '',
+  courtName = '',
+  branchId = null,
+  startHour = null,
+  endHour = null,
+} = {}) {
+  const overview = await getCourtScheduleOverview({
+    date,
+    branchName,
+    courtType,
+    courtName,
+    branchId,
+    startHour,
+    endHour,
+    includeCustomerInfo: false,
+  });
+
+  if (overview.isPastDate) return [];
+  return overview.available.slice(0, 100);
 }
 
 /**

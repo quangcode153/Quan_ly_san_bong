@@ -2,9 +2,12 @@ import {
   getBranchInfos,
   searchCourts,
   getCourtPrices,
-  checkAvailableSlots,
+  getCourtScheduleOverview,
   getServicesAndEquipment,
   getActivePromotions,
+  getVietnamNow,
+  getVietnamIsoDate,
+  isValidIsoDate,
 } from './inventoryService.js';
 import {
   getRevenueSummary,
@@ -24,71 +27,190 @@ function formatIsoToVn(isoDate) {
 }
 
 function getVietnamDate(offsetDays = 0) {
-  const vnMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000;
-  return new Date(vnMs);
+  return new Date(Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000);
 }
 
 function getLocalDateWithOffset(offsetDays = 0) {
-  const dt = getVietnamDate(offsetDays);
-  const y = dt.getUTCFullYear();
-  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(dt.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return getVietnamIsoDate(offsetDays);
 }
 
-function extractDate(text) {
-  if (/hôm nay/i.test(text)) {
-    const iso = getLocalDateWithOffset(0);
-    return { iso, label: `hôm nay (${formatIsoToVn(iso)})` };
-  }
-  if (/(ngày mai|\bmai\b)/i.test(text)) {
-    const iso = getLocalDateWithOffset(1);
-    return { iso, label: `ngày mai (${formatIsoToVn(iso)})` };
-  }
-  if (/(ngày kia|\bmốt\b)/i.test(text)) {
-    const iso = getLocalDateWithOffset(2);
-    return { iso, label: `ngày kia (${formatIsoToVn(iso)})` };
+function makeDateResult(iso, labelPrefix = '') {
+  const todayIso = getLocalDateWithOffset(0);
+  const isPastDate = iso < todayIso;
+  const vnDate = formatIsoToVn(iso);
+  const label = labelPrefix ? `${labelPrefix} (${vnDate})` : `ngày ${vnDate}`;
+  return { iso, label, isPastDate };
+}
+
+function hasVnWord(text, pattern) {
+  const re = new RegExp(`(?:^|[\\s,.;:!?()\\-/])(?:${pattern})(?=$|[\\s,.;:!?()\\-/])`, 'i');
+  return re.test(text);
+}
+
+function getDiffDays(fromIso, toIso) {
+  const [y1, m1, d1] = fromIso.split('-').map(Number);
+  const [y2, m2, d2] = toIso.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+export function extractDate(text) {
+  if (!text) return null;
+  const lower = String(text).toLowerCase().trim();
+  const vnToday = getVietnamDate(0);
+  const todayIso = getLocalDateWithOffset(0);
+  const currentYear = vnToday.getUTCFullYear();
+  const currentMonth = vnToday.getUTCMonth() + 1;
+  const currentDay = vnToday.getUTCDate();
+
+  // 1. YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD (fix input "2026-12-28")
+  const isoMatch = lower.match(/(?:^|[\s,.;:!?()])(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?=$|[\s,.;:!?()])/);
+  if (isoMatch) {
+    const y = isoMatch[1];
+    const m = isoMatch[2].padStart(2, '0');
+    const d = isoMatch[3].padStart(2, '0');
+    const iso = `${y}-${m}-${d}`;
+    if (isValidIsoDate(iso)) {
+      const diff = getDiffDays(todayIso, iso);
+      if (diff === 0) return makeDateResult(iso, 'hôm nay');
+      if (diff === 1) return makeDateResult(iso, 'ngày mai');
+      if (diff === 2) return makeDateResult(iso, 'ngày kia');
+      return makeDateResult(iso);
+    }
   }
 
-  const fullMatch = text.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/);
+  // 2. DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY
+  const fullMatch = lower.match(/(?:^|[\s,.;:!?()])(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?=$|[\s,.;:!?()])/);
   if (fullMatch) {
     const d = fullMatch[1].padStart(2, '0');
     const m = fullMatch[2].padStart(2, '0');
     const y = fullMatch[3];
     const iso = `${y}-${m}-${d}`;
-    return { iso, label: `ngày ${d}/${m}/${y}` };
+    if (isValidIsoDate(iso)) {
+      const diff = getDiffDays(todayIso, iso);
+      if (diff === 0) return makeDateResult(iso, 'hôm nay');
+      if (diff === 1) return makeDateResult(iso, 'ngày mai');
+      if (diff === 2) return makeDateResult(iso, 'ngày kia');
+      return makeDateResult(iso);
+    }
   }
 
-  const shortMatch = text.match(/\b(\d{1,2})[\/\-](\d{1,2})\b/);
+  // 3. "ngày 28 tháng 12 (năm 2026)" / "28 thg 12"
+  const textMonthMatch = lower.match(/(?:ngày\s*)?(\d{1,2})\s*(?:tháng|thg)\s*(\d{1,2})(?:\s*(?:năm\s*)?(\d{4}))?/i);
+  if (textMonthMatch) {
+    const dayNum = Number(textMonthMatch[1]);
+    const monthNum = Number(textMonthMatch[2]);
+    let yearNum = textMonthMatch[3] ? Number(textMonthMatch[3]) : currentYear;
+    if (!textMonthMatch[3] && monthNum < currentMonth && currentMonth - monthNum >= 6) {
+      yearNum = currentYear + 1;
+    }
+    const iso = `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    if (isValidIsoDate(iso)) {
+      return makeDateResult(iso);
+    }
+  }
+
+  // 4. DD/MM, DD-MM, DD.MM (tránh bắt nhầm giá tiền hay giờ 14.00)
+  const shortMatch = lower.match(/(?:^|[\s,.;:!?()])(\d{1,2})[\/\-](\d{1,2})(?=$|[\s,.;:!?()])/);
   if (shortMatch) {
     const dayNum = Number(shortMatch[1]);
     const monthNum = Number(shortMatch[2]);
     if (dayNum >= 1 && dayNum <= 31 && monthNum >= 1 && monthNum <= 12) {
-      const y = getVietnamDate(0).getUTCFullYear();
-      const d = String(dayNum).padStart(2, '0');
-      const m = String(monthNum).padStart(2, '0');
-      const iso = `${y}-${m}-${d}`;
-      return { iso, label: `ngày ${d}/${m}/${y}` };
+      let yearNum = currentYear;
+      if (monthNum < currentMonth && currentMonth - monthNum >= 6) {
+        yearNum = currentYear + 1;
+      }
+      const iso = `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      if (isValidIsoDate(iso)) {
+        const diff = getDiffDays(todayIso, iso);
+        if (diff === 0) return makeDateResult(iso, 'hôm nay');
+        if (diff === 1) return makeDateResult(iso, 'ngày mai');
+        if (diff === 2) return makeDateResult(iso, 'ngày kia');
+        return makeDateResult(iso);
+      }
     }
   }
 
-  // Thứ trong tuần / cuối tuần (0 = CN, 1 = T2 ... 6 = T7)
+  // 5. "sau N ngày" / "N ngày nữa" / "N hôm nữa"
+  const inDaysMatch = lower.match(/(?:sau\s+(\d{1,2})\s*(?:ngày|hôm)|(\d{1,2})\s*(?:ngày|hôm)\s*(?:nữa|tới|sau))/i);
+  if (inDaysMatch) {
+    const n = Number(inDaysMatch[1] || inDaysMatch[2]);
+    if (n >= 0 && n <= 60) {
+      const iso = getLocalDateWithOffset(n);
+      const label = n === 0 ? 'hôm nay' : n === 1 ? 'ngày mai' : n === 2 ? 'ngày kia' : `${n} ngày nữa`;
+      return makeDateResult(iso, label);
+    }
+  }
+
+  // 6. Ngày quá khứ tương đối: hôm qua (-1), hôm kia (-2)
+  if (hasVnWord(lower, 'hôm qua|bữa qua|ngày qua|tối qua|chiều qua|sáng qua')) {
+    return makeDateResult(getLocalDateWithOffset(-1), 'hôm qua');
+  }
+  if (hasVnWord(lower, 'hôm kia|bữa kia')) {
+    return makeDateResult(getLocalDateWithOffset(-2), 'hôm kia');
+  }
+
+  // 7. Ngày kia / ngày mốt (+2) — kiểm tra TRƯỚC "mai" và "nay"
+  if (hasVnWord(lower, 'ngày kia|ngày mốt|bữa mốt|sáng mốt|trưa mốt|chiều mốt|tối mốt|đêm mốt|sáng kia|trưa kia|chiều kia|tối kia|mốt|ngày sau mai|ngày tới kia')) {
+    return makeDateResult(getLocalDateWithOffset(2), 'ngày kia');
+  }
+
+  // 8. Ngày mai (+1)
+  if (hasVnWord(lower, 'ngày mai|bữa mai|sáng mai|trưa mai|chiều mai|tối mai|đêm mai|hôm sau|ngày sau|ngày kế|ngày kế tiếp|ngày hôm sau|mai|tmai')) {
+    return makeDateResult(getLocalDateWithOffset(1), 'ngày mai');
+  }
+
+  // 9. Hôm nay (0)
+  if (hasVnWord(lower, 'hôm nay|bữa nay|ngày nay|sáng nay|trưa nay|chiều nay|tối nay|đêm nay|hnay|hiện tại|bây giờ|lúc này|giờ này|nay')) {
+    return makeDateResult(getLocalDateWithOffset(0), 'hôm nay');
+  }
+
+  // 10. Thứ trong tuần / cuối tuần (hỗ trợ "tuần này", "tuần sau", "tuần tới")
+  const isNextWeek = /(tuần sau|tuần tới)/i.test(lower);
+  const isThisWeek = /tuần này/i.test(lower);
   const weekdayMap = [
-    { re: /(chủ nhật|\bcn\b)/i, target: 0, name: 'Chủ nhật' },
-    { re: /(thứ 2|thứ hai|\bt2\b)/i, target: 1, name: 'Thứ 2' },
-    { re: /(thứ 3|thứ ba|\bt3\b)/i, target: 2, name: 'Thứ 3' },
-    { re: /(thứ 4|thứ tư|\bt4\b)/i, target: 3, name: 'Thứ 4' },
-    { re: /(thứ 5|thứ năm|\bt5\b)/i, target: 4, name: 'Thứ 5' },
-    { re: /(thứ 6|thứ sáu|\bt6\b)/i, target: 5, name: 'Thứ 6' },
-    { re: /(thứ 7|thứ bảy|cuối tuần|\bt7\b)/i, target: 6, name: 'Thứ 7' },
+    { re: /(chủ nhật|chu nhat|(?:^|[\s,.;:!?()])cn(?=$|[\s,.;:!?()]))/i, target: 0, name: 'Chủ nhật' },
+    { re: /(thứ 2|thứ hai|thu 2|(?:^|[\s,.;:!?()])t2(?=$|[\s,.;:!?()]))/i, target: 1, name: 'Thứ 2' },
+    { re: /(thứ 3|thứ ba|thu 3|(?:^|[\s,.;:!?()])t3(?=$|[\s,.;:!?()]))/i, target: 2, name: 'Thứ 3' },
+    { re: /(thứ 4|thứ tư|thu 4|(?:^|[\s,.;:!?()])t4(?=$|[\s,.;:!?()]))/i, target: 3, name: 'Thứ 4' },
+    { re: /(thứ 5|thứ năm|thu 5|(?:^|[\s,.;:!?()])t5(?=$|[\s,.;:!?()]))/i, target: 4, name: 'Thứ 5' },
+    { re: /(thứ 6|thứ sáu|thu 6|(?:^|[\s,.;:!?()])t6(?=$|[\s,.;:!?()]))/i, target: 5, name: 'Thứ 6' },
+    { re: /(thứ 7|thứ bảy|thu 7|cuối tuần|(?:^|[\s,.;:!?()])t7(?=$|[\s,.;:!?()]))/i, target: 6, name: 'Thứ 7' },
   ];
   for (const w of weekdayMap) {
-    if (w.re.test(text)) {
-      const todayDow = getVietnamDate(0).getUTCDay();
-      let diff = (w.target - todayDow + 7) % 7;
-      if (diff === 0 && !/hôm nay/i.test(text)) diff = 7;
+    if (w.re.test(lower)) {
+      const todayDow = vnToday.getUTCDay(); // 0 = CN, 1 = T2 ... 6 = T7
+      let diff;
+      if (isNextWeek) {
+        // Quy chuẩn tuần VN bắt đầu từ Thứ 2 (offsetMon = 0..6)
+        const todayMonIdx = (todayDow + 6) % 7;
+        const targetMonIdx = (w.target + 6) % 7;
+        diff = (7 - todayMonIdx) + targetMonIdx;
+      } else {
+        diff = (w.target - todayDow + 7) % 7;
+        if (diff === 0 && !isThisWeek && !/hôm nay/i.test(lower)) {
+          diff = /cuối tuần/i.test(lower) ? 0 : 7;
+        }
+      }
       const iso = getLocalDateWithOffset(diff);
-      return { iso, label: `${w.name} (${formatIsoToVn(iso)})` };
+      return makeDateResult(iso, isNextWeek ? `${w.name} tuần sau` : w.name);
+    }
+  }
+
+  // 11. "ngày 29", "mùng 1", "mồng 2" (chỉ nói ngày trong tháng)
+  const dayOnlyMatch = lower.match(/(?:ngày|mùng|mồng)\s*(\d{1,2})(?=$|[\s,.;:!?()])/i);
+  if (dayOnlyMatch) {
+    const dayNum = Number(dayOnlyMatch[1]);
+    if (dayNum >= 1 && dayNum <= 31) {
+      let y = currentYear;
+      let m = currentMonth;
+      if (dayNum < currentDay) {
+        m += 1;
+        if (m > 12) { m = 1; y += 1; }
+      }
+      const iso = `${y}-${String(m).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      if (isValidIsoDate(iso)) {
+        return makeDateResult(iso);
+      }
     }
   }
 
@@ -96,12 +218,18 @@ function extractDate(text) {
 }
 
 function extractTimeRange(text) {
+  // Loại bỏ các chuỗi ngày tháng (YYYY-MM-DD, DD-MM-YYYY, DD-MM) trước khi bắt khung giờ để tránh nhầm "2026-12-15" thành 12h-15h
+  const cleaned = String(text || '')
+    .replace(/\b\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}\b/g, ' ')
+    .replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4}\b/g, ' ')
+    .replace(/\b\d{1,2}[\/\-]\d{1,2}(?!\s*(?:h|giờ|:))\b/g, ' ');
+
   // Match "6-9h", "6h-9h", "6h đến 9h", "từ 6 đến 9h", "18h30-20h", "6 giờ - 9 giờ"
-  const rangeMatch = text.match(/(?:từ\s*)?(\d{1,2})(?:h|:00|h\d{2}|\s*giờ)?\s*(?:-|đến|tới|->)\s*(\d{1,2})(?:h|:00|h\d{2}|\s*giờ)?/i);
-  if (rangeMatch) {
+  const rangeMatch = cleaned.match(/(?:từ\s*)?(\d{1,2})(h|:00|h\d{2}|\s*giờ)?\s*(-|đến|tới|->)\s*(\d{1,2})(h|:00|h\d{2}|\s*giờ)?/i);
+  if (rangeMatch && (rangeMatch[2] || rangeMatch[5] || /đến|tới|->/i.test(rangeMatch[3]) || /từ\s*\d/i.test(rangeMatch[0]))) {
     let startHour = Number(rangeMatch[1]);
-    let endHour = Number(rangeMatch[2]);
-    if (/(tối|chiều)/i.test(text) && startHour < 12) {
+    let endHour = Number(rangeMatch[4]);
+    if (/(tối|chiều)/i.test(cleaned) && startHour < 12) {
       startHour += 12;
       if (endHour < 12) endHour += 12;
     }
@@ -111,29 +239,47 @@ function extractTimeRange(text) {
   }
 
   // Single hour like "lúc 18h", "19 giờ", "7h sáng"
-  const singleMatch = text.match(/(?:lúc|vào|tầm|khoảng)?\s*(\d{1,2})\s*(?:h|giờ)\b/i);
+  const singleMatch = cleaned.match(/(?:lúc|vào|tầm|khoảng)?\s*(\d{1,2})\s*(?:h|giờ)(?=$|[\s,.;:!?()\-a-z])/i);
   if (singleMatch) {
     let hour = Number(singleMatch[1]);
-    if (/(tối|chiều)/i.test(text) && hour < 12) hour += 12;
+    if (/(tối|chiều)/i.test(cleaned) && hour < 12) hour += 12;
     if (hour >= 0 && hour <= 23) {
       return { startHour: hour, endHour: Math.min(24, hour + 1), label: `khung ${hour}:00 - ${Math.min(24, hour + 1)}:00` };
     }
   }
 
-  if (/buổi sáng|\bsáng\b/i.test(text)) return { startHour: 6, endHour: 12, label: 'buổi sáng (06:00 - 12:00)' };
-  if (/buổi trưa|\btrưa\b/i.test(text)) return { startHour: 11, endHour: 14, label: 'buổi trưa (11:00 - 14:00)' };
-  if (/buổi chiều|\bchiều\b/i.test(text)) return { startHour: 13, endHour: 18, label: 'buổi chiều (13:00 - 18:00)' };
-  if (/buổi tối|\btối\b/i.test(text)) return { startHour: 17, endHour: 23, label: 'buổi tối (17:00 - 23:00)' };
+  if (/buổi sáng|sáng nay|sáng mai|sáng mốt|sáng kia|\bsáng\b/i.test(cleaned)) return { startHour: 6, endHour: 12, label: 'buổi sáng (06:00 - 12:00)' };
+  if (/buổi trưa|trưa nay|trưa mai|trưa mốt|trưa kia|\btrưa\b/i.test(cleaned)) return { startHour: 11, endHour: 14, label: 'buổi trưa (11:00 - 14:00)' };
+  if (/buổi chiều|chiều nay|chiều mai|chiều mốt|chiều kia|\bchiều\b/i.test(cleaned)) return { startHour: 13, endHour: 18, label: 'buổi chiều (13:00 - 18:00)' };
+  if (/buổi tối|tối nay|tối mai|tối mốt|tối kia|đêm nay|đêm mai|\btối\b/i.test(cleaned)) return { startHour: 17, endHour: 23, label: 'buổi tối (17:00 - 23:00)' };
 
   return null;
+}
+
+function extractCourtName(text) {
+  const lower = String(text || '').toLowerCase();
+  if (hasVnWord(lower, '7a|7-a')) return '7A';
+  if (hasVnWord(lower, '7b|7-b')) return '7B';
+  if (hasVnWord(lower, '7c|7-c')) return '7-C';
+  if (hasVnWord(lower, '5a|5-a')) return '5A';
+  if (hasVnWord(lower, '5b|5-b')) return '5-B';
+  if (hasVnWord(lower, '5c|5-c')) return '5-C';
+  if (/cầu lông\s*số\s*1\b|cầu lông\s*1\b/i.test(lower)) return 'cầu lông số 1';
+  if (/cầu lông\s*số\s*2\b|cầu lông\s*2\b/i.test(lower)) return 'cầu lông số 2';
+  if (/cầu lông\s*0?3\b/i.test(lower)) return 'Cầu Lông 03';
+  if (/q7[\s-]?0?1\b/i.test(lower)) return 'Q7-01';
+  if (/vip\s*q7\b/i.test(lower)) return 'VIP Q7';
+  if (/pickleball\s*số\s*1\b|pickleball\s*1\b/i.test(lower)) return 'Pickleball số 1';
+  if (/pickleball\s*0?2\b/i.test(lower)) return 'Pickleball 02';
+  return '';
 }
 
 function extractCourtType(text) {
   if (/(bóng đá 7|sân 7|7 người|14 người)/i.test(text)) return '7 người';
   if (/(bóng đá 5|sân 5|5 người|10 người)/i.test(text)) return '5 người';
-  if (/bóng đá/i.test(text)) return 'bóng đá';
-  if (/cầu lông/i.test(text)) return 'cầu lông';
-  if (/(pickleball|pick)/i.test(text)) return 'Pickleball';
+  if (/(bóng đá|sân đá)/i.test(text)) return 'bóng đá';
+  if (/(cầu lông|sân cầu(?!\s*giấy))/i.test(text)) return 'cầu lông';
+  if (/(pickleball|pickle|pick)/i.test(text)) return 'Pickleball';
   if (/tennis/i.test(text)) return 'Tennis';
   if (/bóng rổ/i.test(text)) return 'bóng rổ';
   return '';
@@ -152,22 +298,32 @@ function extractBranchName(text) {
 function extractContextWithHistory(currentText, history = []) {
   let dateInfo = extractDate(currentText);
   let timeRange = extractTimeRange(currentText);
-  let courtType = extractCourtType(currentText);
-  let branchName = extractBranchName(currentText);
+  const currentCourtName = extractCourtName(currentText);
+  const currentCourtType = extractCourtType(currentText);
+  const currentBranchName = extractBranchName(currentText);
+  let courtName = currentCourtName;
+  let courtType = currentCourtType;
+  let branchName = currentBranchName;
 
   const userTurns = (history || [])
     .filter(h => (h.role || '').toLowerCase() === 'user')
     .map(h => String(h.content || h.text || '').toLowerCase())
     .reverse();
 
+  // Nếu người dùng đổi sang loại sân mới (vd: "sân pick còn trống ko", "sân cầu còn trống ko") mà KHÔNG nêu chi nhánh,
+  // KHÔNG tự động kéo lại chi nhánh cũ (như Cầu Giấy) để đảm bảo hiển thị đầy đủ các chi nhánh đang hoạt động.
+  const switchedCourtType = Boolean(currentCourtType) && !currentCourtName;
+  const shouldKeepBranchFromHistory = !switchedCourtType && !currentCourtName;
+
   for (const prev of userTurns.slice(0, 4)) {
     if (!dateInfo) dateInfo = extractDate(prev);
     if (!timeRange) timeRange = extractTimeRange(prev);
+    if (!courtName && !switchedCourtType) courtName = extractCourtName(prev);
     if (!courtType) courtType = extractCourtType(prev);
-    if (!branchName) branchName = extractBranchName(prev);
+    if (!branchName && shouldKeepBranchFromHistory) branchName = extractBranchName(prev);
   }
 
-  return { dateInfo, timeRange, courtType, branchName };
+  return { dateInfo, timeRange, courtName, courtType, branchName };
 }
 
 function getAppGuideByRole(role) {
@@ -492,8 +648,9 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 3. Hỏi dịch vụ đi kèm / sản phẩm quầy
-  if (/(dịch vụ|nước|nước suối|khăn|trọng tài|dụng cụ|vợt|bóng|quầy|đồ uống|thực phẩm|sản phẩm)/i.test(text) && !/(bóng đá|bóng rổ)/i.test(text)) {
+  // 3. Hỏi dịch vụ đi kèm / sản phẩm quầy (tránh bắt nhầm từ "bóng" trong "sân bóng 7A")
+  if (/(dịch vụ|nước|nước suối|khăn|trọng tài|dụng cụ|vợt|bóng|quầy|đồ uống|thực phẩm|sản phẩm)/i.test(text)
+    && !/(sân bóng|bóng đá|bóng rổ|7a|7b|7c|7-c|5a|5b|5-b|5c|5-c)/i.test(text)) {
     const { branchName } = extractContextWithHistory(text, history);
     const services = await getServicesAndEquipment({ branchName, branchId: scopedBranchId });
     toolsUsed.push('getServicesAndEquipment');
@@ -516,26 +673,30 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // Trích xuất ngữ cảnh (Ngày, Giờ, Loại sân, Chi nhánh) từ câu hiện tại + lịch sử chat
+  // Trích xuất ngữ cảnh (Ngày, Giờ, Tên sân, Loại sân, Chi nhánh) từ câu hiện tại + lịch sử chat
   const currentDate = extractDate(text);
   const currentTime = extractTimeRange(text);
+  const currentCourtName = extractCourtName(text);
   const currentCourt = extractCourtType(text);
   const currentBranch = extractBranchName(text);
   const ctx = extractContextWithHistory(text, history);
 
   // 3b. Hỏi thông tin tổng quan về một loại sân hoặc chi nhánh (vd: "tôi muốn biết về sân cầu lông")
   const isOverviewIntent = /(muốn biết về|thông tin về|giới thiệu về|chi tiết về|tư vấn về|tìm hiểu về)/i.test(text)
-    && !/(trống|giờ|lịch|slot|giá|bao nhiêu)/i.test(text)
-    && Boolean(currentCourt || currentBranch);
+    && !/(trống|giờ|lịch|slot|giá|bao nhiêu|đã đặt|người thuê|quá giờ)/i.test(text)
+    && Boolean(currentCourt || currentBranch || currentCourtName);
 
   if (isOverviewIntent) {
     const [courts, prices] = await Promise.all([
-      searchCourts({ courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
-      getCourtPrices({ courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
+      searchCourts({ keyword: currentCourtName, courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
+      getCourtPrices({ courtName: currentCourtName, courtType: currentCourt, branchName: currentBranch, branchId: scopedBranchId }),
     ]);
     toolsUsed.push('searchCourts', 'getCourtPrices');
 
-    const targetLabel = [currentCourt ? `sân ${currentCourt}` : '', currentBranch ? `chi nhánh ${currentBranch}` : ''].filter(Boolean).join(' tại ');
+    const targetLabel = [
+      currentCourtName ? `sân ${currentCourtName}` : (currentCourt ? `sân ${currentCourt}` : ''),
+      currentBranch ? `chi nhánh ${currentBranch}` : '',
+    ].filter(Boolean).join(' tại ');
     const courtLines = (courts || []).slice(0, 10).map(c =>
       `- ${c.court_name} (${c.court_type}) | ${c.branch_name} (${c.address}) | ${c.status === 'Maintenance' ? 'Đang bảo trì' : 'Đang hoạt động'}`
     );
@@ -554,7 +715,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     const parts = [`Dạ, thông tin tổng quan về ${targetLabel}:`];
     if (courtLines.length) parts.push(`\nDanh sách sân:\n${courtLines.join('\n')}`);
     if (priceLines.length) parts.push(`\nBảng giá tham khảo:\n${priceLines.join('\n')}`);
-    parts.push('\nQuý khách có thể hỏi thêm khung giờ trống theo ngày (vd: "ngày 15/12 buổi sáng còn trống không?") để em kiểm tra chi tiết ạ.');
+    parts.push('\nQuý khách có thể hỏi thêm khung giờ trống theo ngày (vd: "hôm nay còn trống giờ nào?", "tối mai sân 7A?") để em kiểm tra chi tiết ạ.');
 
     return {
       reply: parts.join('\n'),
@@ -563,9 +724,10 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 4. Hỏi giá thuê sân (ưu tiên giữ ngữ cảnh loại sân / chi nhánh nếu người dùng hỏi tiếp)
+  // 4. Hỏi giá thuê sân (ưu tiên giữ ngữ cảnh tên sân / loại sân / chi nhánh nếu người dùng hỏi tiếp)
   if (/(giá|bao nhiêu|bảng giá|tiền|phí)/i.test(text)) {
     const prices = await getCourtPrices({
+      courtName: ctx.courtName,
       branchName: ctx.branchName,
       courtType: ctx.courtType,
       branchId: scopedBranchId,
@@ -579,7 +741,7 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
       };
     }
     const lines = prices.slice(0, 10).map(p => `- ${p.branch_name} | ${p.court_type} (${p.day_type} - ${p.slot_type}): ${formatPrice(p.price)}`);
-    const filterNote = [ctx.courtType, ctx.branchName].filter(Boolean).join(' - ');
+    const filterNote = [ctx.courtName, ctx.courtType, ctx.branchName].filter(Boolean).join(' - ');
     return {
       reply: `Dạ, bảng giá thuê sân${filterNote ? ` (${filterNote})` : ''} hiện tại:\n${lines.join('\n')}`,
       toolsUsed,
@@ -587,58 +749,196 @@ export async function processOfflineRuleBased(userMessage = '', history = [], pr
     };
   }
 
-  // 5. Hỏi giờ trống / đặt sân / hoặc câu hỏi tiếp nối ngữ cảnh (vd: "thế ngày 16/12?", "sân 7 thì sao?", "buổi tối?")
-  const isAvailabilityIntent = /(trống|giờ|lịch|slot|đặt sân|hôm nay|ngày mai|ngày kia|thì sao|còn không)/i.test(text)
-    || Boolean(currentDate || currentTime || currentCourt || currentBranch);
+  // Helper gom nhóm khung giờ theo Chi nhánh | Sân
+  const groupSlots = (slots, includeBookingDetail = false) => {
+    const grouped = new Map();
+    for (const s of slots) {
+      const key = `${s.branch_name} | ${s.court_name} (${s.court_type})`;
+      if (!grouped.has(key)) grouped.set(key, []);
+      if (includeBookingDetail && s.booking_code) {
+        const stateVi = s.slot_state === 'Holding' ? 'Chờ cọc' : (s.slot_state === 'InUse' ? 'Đang đá' : 'Đã đặt');
+        grouped.get(key).push(`${s.start_time}-${s.end_time} [${stateVi} - ${s.booking_code}${s.customer_name ? `: ${s.customer_name}` : ''}]`);
+      } else if (s.slot_state === 'Holding' || s.slot_state === 'InUse' || s.slot_state === 'Booked') {
+        const stateVi = s.slot_state === 'Holding' ? 'Chờ cọc' : (s.slot_state === 'InUse' ? 'Đang sử dụng' : 'Đã đặt');
+        grouped.get(key).push(`${s.start_time}-${s.end_time} (${stateVi})`);
+      } else {
+        grouped.get(key).push(`${s.start_time}-${s.end_time}`);
+      }
+    }
+    return Array.from(grouped.entries()).slice(0, 10).map(([key, times]) =>
+      `- ${key} (${times.length} ca): ${times.join(', ')}`
+    );
+  };
+
+  // 5a. Hỏi sân đã có người thuê / đã đặt / đã cọc / đang đá / quá giờ
+  const isOccupiedIntent = /(đã đặt|đã có người|có người thuê|người thuê|ai đặt|ai thuê|bị đặt|kín lịch|hết chỗ|đã cọc|chờ cọc|đang đá|đang chơi|đang sử dụng)/i.test(text);
+  const isPastIntent = /(quá giờ|qua giờ|đã qua|hết giờ)/i.test(text);
+
+  // 5b. Hỏi giờ trống / đặt sân / hoặc câu hỏi tiếp nối ngữ cảnh (vd: "vậy hôm nay thì sao", "2026-12-28", "ngày mai", "sân pick còn trống ko", "hôm nay sân cầu cò trống ko")
+  const isAvailabilityIntent = isOccupiedIntent
+    || isPastIntent
+    || /(trống|cò\s*trống|giờ|lịch|slot|đặt sân|đặt được|hôm nay|ngày mai|ngày kia|ngày mốt|bữa nay|tối nay|chiều nay|sáng nay|tối mai|chiều mai|sáng mai|thì sao|còn không|thế còn|vậy còn)/i.test(text)
+    || Boolean(currentDate || currentTime || currentCourtName || currentCourt || currentBranch);
 
   if (isAvailabilityIntent) {
-    const effectiveDate = ctx.dateInfo || { iso: getLocalDateWithOffset(0), label: `hôm nay (${formatIsoToVn(getLocalDateWithOffset(0))})` };
-    const slots = await checkAvailableSlots({
+    const todayIso = getLocalDateWithOffset(0);
+    const effectiveDate = ctx.dateInfo || makeDateResult(todayIso, 'hôm nay');
+    const canSeeBookingDetail = role === 'ADMIN' || role === 'BRANCH_MANAGER' || role === 'STAFF';
+
+    const overview = await getCourtScheduleOverview({
       date: effectiveDate.iso,
       branchName: ctx.branchName,
       courtType: ctx.courtType,
+      courtName: ctx.courtName,
       branchId: scopedBranchId,
       startHour: ctx.timeRange ? ctx.timeRange.startHour : null,
       endHour: ctx.timeRange ? ctx.timeRange.endHour : null,
+      includeCustomerInfo: canSeeBookingDetail,
     });
-    toolsUsed.push('checkAvailableSlots');
+    toolsUsed.push('getCourtScheduleOverview');
 
     const descParts = [
       effectiveDate.label,
       ctx.timeRange?.label,
-      ctx.courtType ? `loại ${ctx.courtType}` : '',
+      ctx.courtName ? `sân ${ctx.courtName}` : '',
+      ctx.courtType && !ctx.courtName ? `loại ${ctx.courtType}` : '',
       ctx.branchName ? `chi nhánh ${ctx.branchName}` : '',
     ].filter(Boolean);
 
-    if (!slots || slots.length === 0) {
+    // Nếu hỏi ngày đã qua trong quá khứ
+    if (overview.isPastDate && !isOccupiedIntent && !isPastIntent) {
       return {
-        reply: `Dạ, hiện tại chưa tìm thấy khung giờ trống cho ${descParts.join(', ')} ạ.`,
+        reply: `Dạ, ${effectiveDate.label} đã qua so với ngày hôm nay (${formatIsoToVn(overview.todayVn)}) nên không thể đặt sân ạ. Quý khách vui lòng chọn từ hôm nay (${formatIsoToVn(overview.todayVn)}) trở đi nhé!`,
         toolsUsed,
         engine: 'Rule-Based Offline',
       };
     }
 
-    const askAll = /(toàn bộ|tất cả|hết|full)/i.test(text);
-    if (askAll) {
-      const grouped = new Map();
-      for (const s of slots) {
-        const key = `${s.branch_name} | ${s.court_name} (${s.court_type})`;
-        if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key).push(`${s.start_time}-${s.end_time}`);
+    // Nếu hỏi đích danh các ca ĐÃ CÓ NGƯỜI THUÊ / ĐANG ĐÁ / CHỜ CỌC
+    if (isOccupiedIntent && !/trống/i.test(text)) {
+      if (overview.occupied.length === 0) {
+        return {
+          reply: `Dạ, trong ${descParts.join(', ')} chưa có ca nào bị đặt hoặc chờ cọc ạ.`,
+          toolsUsed,
+          engine: 'Rule-Based Offline',
+        };
       }
-      const lines = Array.from(grouped.entries()).map(([key, times]) =>
-        `- ${key} (${times.length} ca): ${times.join(', ')}`
-      );
+      const occLines = groupSlots(overview.occupied, canSeeBookingDetail);
       return {
-        reply: `Dạ, toàn bộ khung giờ còn trống (${descParts.join(', ')}):\n${lines.join('\n')}`,
+        reply: `Dạ, các ca đã có người thuê / đang giữ chỗ (${descParts.join(', ')}):\n${occLines.join('\n')}`,
         toolsUsed,
         engine: 'Rule-Based Offline',
       };
     }
 
-    const lines = slots.slice(0, 10).map(s => `- ${s.branch_name} | ${s.court_name} (${s.court_type}): ${s.start_time} - ${s.end_time}`);
+    // Nếu hỏi đích danh các ca ĐÃ QUÁ GIỜ
+    if (isPastIntent && !/trống/i.test(text)) {
+      if (overview.isPastDate) {
+        return {
+          reply: `Dạ, toàn bộ các ca của ${effectiveDate.label} đều đã quá giờ (hiện tại là ${formatIsoToVn(overview.todayVn)} ${overview.currentTimeVn}).`,
+          toolsUsed,
+          engine: 'Rule-Based Offline',
+        };
+      }
+      if (overview.past.length === 0) {
+        return {
+          reply: `Dạ, trong ${descParts.join(', ')} hiện chưa có ca nào bị quá giờ (giờ hiện tại: ${overview.currentTimeVn}).`,
+          toolsUsed,
+          engine: 'Rule-Based Offline',
+        };
+      }
+      const pastLines = groupSlots(overview.past, false);
+      return {
+        reply: `Dạ, các ca đã quá giờ tính đến ${overview.currentTimeVn} (${descParts.join(', ')}):\n${pastLines.join('\n')}`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+
+    // Helper gợi ý sân khác còn trống (cùng loại ở chi nhánh khác, hoặc loại sân khác)
+    const buildSuggestions = async () => {
+      const suggestions = [];
+      const currentKeySet = new Set(overview.available.map(s => `${s.branch_name}|${s.court_name}`));
+      if (ctx.branchName || ctx.courtName) {
+        const sameTypeAll = await getCourtScheduleOverview({
+          date: effectiveDate.iso,
+          courtType: ctx.courtType,
+          branchId: scopedBranchId,
+          startHour: ctx.timeRange ? ctx.timeRange.startHour : null,
+          endHour: ctx.timeRange ? ctx.timeRange.endHour : null,
+          includeCustomerInfo: false,
+        });
+        const altSameType = new Map();
+        for (const s of sameTypeAll.available) {
+          const k = `${s.branch_name}|${s.court_name}`;
+          if (currentKeySet.has(k)) continue;
+          if (!altSameType.has(k)) altSameType.set(k, `${s.branch_name} - ${s.court_name} (${s.court_type})`);
+        }
+        if (altSameType.size > 0) {
+          suggestions.push(`Sân cùng loại khác còn trống:\n${Array.from(altSameType.values()).slice(0, 5).map(v => `- ${v}`).join('\n')}`);
+        }
+      }
+      if (suggestions.length === 0) {
+        const allTypesOv = await getCourtScheduleOverview({
+          date: effectiveDate.iso,
+          branchName: ctx.branchName,
+          branchId: scopedBranchId,
+          startHour: ctx.timeRange ? ctx.timeRange.startHour : null,
+          endHour: ctx.timeRange ? ctx.timeRange.endHour : null,
+          includeCustomerInfo: false,
+        });
+        const altOtherType = new Map();
+        for (const s of allTypesOv.available) {
+          const k = `${s.branch_name}|${s.court_name}`;
+          if (currentKeySet.has(k)) continue;
+          if (ctx.courtType && s.court_type.toLowerCase().includes(ctx.courtType.toLowerCase())) continue;
+          if (!altOtherType.has(k)) altOtherType.set(k, `${s.branch_name} - ${s.court_name} (${s.court_type})`);
+        }
+        if (altOtherType.size > 0) {
+          suggestions.push(`Gợi ý sân khác cũng đang trống:\n${Array.from(altOtherType.values()).slice(0, 5).map(v => `- ${v}`).join('\n')}`);
+        }
+      }
+      return suggestions.length > 0 ? `\n\n${suggestions.join('\n\n')}` : '';
+    };
+
+    // Nếu không còn ca trống nào đặt được -> giải thích RÕ lý do + gợi ý sân khác
+    if (overview.available.length === 0) {
+      const reasons = [];
+      if (overview.past.length > 0) reasons.push(`${overview.past.length} ca đã quá giờ (trước ${overview.currentTimeVn})`);
+      if (overview.occupied.length > 0) {
+        reasons.push(`${overview.occupied.length} ca đã có người thuê/chờ cọc:\n${groupSlots(overview.occupied, canSeeBookingDetail).join('\n')}`);
+      }
+      if (overview.maintenance.length > 0) reasons.push(`${overview.maintenance.length} ca đang bảo trì/tạm khóa`);
+      const detail = reasons.length > 0 ? `\nChi tiết:\n- ${reasons.join('\n- ')}` : '';
+      const suggestionText = await buildSuggestions();
+      return {
+        reply: `Dạ, hiện không còn khung giờ trống nào đặt được cho ${descParts.join(', ')}.${detail}${suggestionText}\n\nQuý khách muốn chọn sang chi nhánh nào, sân nào hoặc khung giờ khác để em kiểm tra giúp ạ?`,
+        toolsUsed,
+        engine: 'Rule-Based Offline',
+      };
+    }
+
+    // Có ca trống: hiển thị TẤT CẢ các sân & chi nhánh còn trống phù hợp (không bị cắt sau 40 dòng đầu)
+    const bodyLines = groupSlots(overview.available, false);
+
+    const statusNotes = [];
+    if (overview.past.length > 0) statusNotes.push(`${overview.past.length} ca quá giờ (tính đến ${overview.currentTimeVn})`);
+    if (overview.occupied.length > 0) statusNotes.push(`${overview.occupied.length} ca đã có người đặt/chờ cọc`);
+    if (overview.maintenance.length > 0) statusNotes.push(`${overview.maintenance.length} ca bảo trì/khóa`);
+    const noteLine = statusNotes.length > 0
+      ? `\n\n(Đã loại trừ: ${statusNotes.join(', ')}.)`
+      : '';
+
+    const extraOccupied = (Boolean(ctx.courtName) && overview.occupied.length > 0)
+      ? `\n\nCa đã có người thuê:\n${groupSlots(overview.occupied, canSeeBookingDetail).join('\n')}`
+      : '';
+
+    const scopeNote = (!ctx.branchName && !ctx.courtName) ? ' (tất cả chi nhánh đang hoạt động)' : '';
+    const suggestionText = await buildSuggestions();
+    const askBookLine = '\n\nQuý khách muốn đặt sân nào, ở chi nhánh nào và khung giờ mấy giờ ạ? (Em cũng có thể kiểm tra thêm bảng giá hoặc gợi ý loại sân khác nếu quý khách cần!)';
+
     return {
-      reply: `Dạ, các khung giờ còn trống (${descParts.join(', ')}):\n${lines.join('\n')}`,
+      reply: `Dạ, các khung giờ còn trống có thể đặt (${descParts.join(', ')})${scopeNote}:\n${bodyLines.join('\n')}${extraOccupied}${noteLine}${suggestionText}${askBookLine}`,
       toolsUsed,
       engine: 'Rule-Based Offline',
     };
