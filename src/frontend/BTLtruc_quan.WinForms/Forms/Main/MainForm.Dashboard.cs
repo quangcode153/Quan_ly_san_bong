@@ -649,7 +649,7 @@ public partial class MainForm : Form
         else
         {
             decimal totalRevenue = (_allBookingsData ?? new List<BookingDto>())
-                .Where(b => b.BookingStatus != BookingStatus.Cancelled)
+                .Where(b => b.BookingStatus == BookingStatus.Completed)
                 .Sum(b => b.TotalAmount);
             _cardRevenue.Title = "DOANH THU CHI NHÁNH";
             _cardRevenue.Value = $"{totalRevenue:N0} đ";

@@ -1040,8 +1040,7 @@ public class PosService : IPosService
                 .Sum(b => Math.Max(1, b.Slots.Count));
 
             double brOcc = brCapacityToday > 0 ? Math.Round(Math.Min(100.0, occupiedToday * 100.0 / brCapacityToday), 1) : 0;
-            decimal brRev = isStaff ? 0m : (invoices.Where(i => i.BranchId == br.Id).Sum(i => i.TotalAmount)
-                + brBookingsToday.Where(b => b.Status != BookingStatus.Cancelled && !invoices.Any(inv => inv.BookingId == b.Id)).Sum(b => b.TotalAmount));
+            decimal brRev = isStaff ? 0m : invoices.Where(i => i.BranchId == br.Id).Sum(i => i.TotalAmount);
 
             branchItems.Add(new DashboardBranchItemDto
             {
@@ -1079,8 +1078,7 @@ public class PosService : IPosService
                 var dStart = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
                 var dEnd = dStart.AddDays(1);
                 var dayInv = invoices.Where(inv => inv.IssuedAt >= dStart && inv.IssuedAt < dEnd).ToList();
-                dayRev = dayInv.Sum(inv => inv.TotalAmount)
-                    + dayBookings.Where(b => !dayInv.Any(inv => inv.BookingId == b.Id)).Sum(b => b.PaidAmount > 0 ? b.PaidAmount : b.TotalAmount);
+                dayRev = dayInv.Sum(inv => inv.TotalAmount);
             }
 
             dailyTrend.Add(new DashboardTrendPointDto
