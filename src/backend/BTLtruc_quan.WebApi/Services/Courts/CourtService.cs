@@ -57,6 +57,7 @@ public class CourtService : ICourtService
             .ToListAsync(cancellationToken);
 
         var courtIds = courts.Select(c => c.Id).ToList();
+        var nowUtc = DateTime.UtcNow;
         var activeBookingSlots = await _dbContext.BookingSlots
             .Include(bs => bs.Booking)
                 .ThenInclude(b => b.Customer)
@@ -66,7 +67,8 @@ public class CourtService : ICourtService
                 bs.Status == BookingSlotStatus.Active &&
                 bs.Booking.Status != BookingStatus.Cancelled &&
                 bs.Booking.Status != BookingStatus.Expired &&
-                bs.Booking.Status != BookingStatus.NoShow)
+                bs.Booking.Status != BookingStatus.NoShow &&
+                !(bs.Booking.Status == BookingStatus.Holding && bs.Booking.HoldExpiresAt <= nowUtc))
             .ToListAsync(cancellationToken);
 
         var slotLookup = activeBookingSlots
@@ -152,6 +154,7 @@ public class CourtService : ICourtService
         BookingStatus.Holding => TimeSlotState.Holding,
         BookingStatus.Confirmed => TimeSlotState.Booked,
         BookingStatus.CheckedIn => TimeSlotState.InUse,
+        BookingStatus.Completed => TimeSlotState.Booked,
         _ => TimeSlotState.Available
     };
 

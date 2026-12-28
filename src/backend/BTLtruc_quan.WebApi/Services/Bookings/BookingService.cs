@@ -99,6 +99,32 @@ public class BookingService : IBookingService
 
         var playDate = DateOnly.FromDateTime(request.BookingDate.Date);
 
+        var nowUtc = DateTime.UtcNow;
+
+        // Tự động giải phóng các đơn Holding đã quá hạn 15p trên cùng ca sân (tránh kẹt giữ chỗ khi worker chưa quét)
+        var staleHoldSlots = await _dbContext.BookingSlots
+            .Include(bs => bs.Booking)
+            .Where(bs =>
+                bs.CourtId == court.Id &&
+                bs.SlotDate == playDate &&
+                slotIds.Contains(bs.SlotId) &&
+                bs.Status == BookingSlotStatus.Active &&
+                bs.Booking.Status == BookingStatus.Holding &&
+                bs.Booking.HoldExpiresAt <= nowUtc)
+            .ToListAsync(cancellationToken);
+        if (staleHoldSlots.Count > 0)
+        {
+            foreach (var staleSlot in staleHoldSlots)
+            {
+                staleSlot.Status = BookingSlotStatus.Released;
+                staleSlot.Booking.Status = BookingStatus.Expired;
+                staleSlot.Booking.CancelType = CancelType.Expired;
+                staleSlot.Booking.CancelReason = "Hết hạn giữ chỗ 15 phút";
+                staleSlot.Booking.CancelledAt = nowUtc;
+            }
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         // Chống trùng slot
         var hasConflict = await _dbContext.BookingSlots
             .Include(bs => bs.Booking)
