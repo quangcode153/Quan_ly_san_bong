@@ -174,6 +174,7 @@ public class LoginForm : Form
         var lblQuickLogin = new Label
         {
             Text = "Đăng nhập nhanh (tự điền tài khoản & mật khẩu thật):",
+            UseMnemonic = false,
             ForeColor = UITheme.TextSecondary,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
             AutoSize = true,
@@ -188,9 +189,9 @@ public class LoginForm : Form
         var quickButtons = new (string Label, string Role, Color Bg)[]
         {
             ("Admin", "Admin", UITheme.DarkNavy),
-            ("Quản lý CN", "BranchManager", ColorTranslator.FromHtml("#2563EB")),
+            ("Quản lý", "BranchManager", ColorTranslator.FromHtml("#2563EB")),
             ("Lễ tân", "Staff", UITheme.Primary),
-            ("Khách hàng", "Customer", ColorTranslator.FromHtml("#64748B"))
+            ("Khách", "Customer", ColorTranslator.FromHtml("#64748B"))
         };
 
         var quickControls = new List<Control>();
@@ -206,6 +207,9 @@ public class LoginForm : Form
                 Size = new Size(quickBtnWidth, quickBtnHeight),
                 Location = new Point(pad + i * (quickBtnWidth + gap), y),
                 CornerRadius = 6,
+                Padding = Padding.Empty,
+                TextAlign = ContentAlignment.MiddleCenter,
+                UseCompatibleTextRendering = false,
                 Font = new Font("Segoe UI Semibold", Math.Max(8f, 8.5f * factor), FontStyle.Bold),
                 Cursor = Cursors.Hand
             };
