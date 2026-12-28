@@ -385,12 +385,23 @@ public sealed class RevenueReportDialog : Form
 
     private void AdjustPreviewHeight()
     {
-        if (_report == null) return;
+        if (_report == null || IsDisposed) return;
         float factor = DpiHelper.GetScaleFactor(this);
-        int extraBranchRows = Math.Max(0, _report.BranchRows.Count) * DpiHelper.Scale(24, factor);
-        int extraItemRows = Math.Max(1, _report.Items.Count) * DpiHelper.Scale(23, factor);
-        int needed = DpiHelper.Scale(680, factor) + extraBranchRows + extraItemRows;
-        _pnlPagePreview.Height = Math.Max(DpiHelper.Scale(1160, factor), needed);
+        int pad = DpiHelper.Scale(34, factor);
+        float contentW = Math.Max(200f, _pnlPagePreview.Width - pad * 2);
+
+        float usedHeight;
+        using (var g = _pnlPagePreview.CreateGraphics())
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            var rect = new RectangleF(pad, pad, contentW, 20000f);
+            int dummyIdx = 0;
+            DrawReportDocument(g, _report, rect, ref dummyIdx, isFirstPage: true, drawAllItems: true, out float usedBottom, dryRun: true);
+            usedHeight = usedBottom + pad;
+        }
+
+        _pnlPagePreview.Height = Math.Max(DpiHelper.Scale(1160, factor), (int)Math.Ceiling(usedHeight));
         CenterPreviewPage();
     }
 
@@ -412,10 +423,11 @@ public sealed class RevenueReportDialog : Form
             return;
         }
 
-        int pad = 34;
+        float factor = DpiHelper.GetScaleFactor(this);
+        int pad = DpiHelper.Scale(34, factor);
         var rect = new RectangleF(pad, pad, _pnlPagePreview.Width - pad * 2, _pnlPagePreview.Height - pad * 2);
         int dummyIdx = 0;
-        DrawReportDocument(g, _report, rect, ref dummyIdx, isFirstPage: true, drawAllItems: true);
+        DrawReportDocument(g, _report, rect, ref dummyIdx, isFirstPage: true, drawAllItems: true, out _, dryRun: false);
     }
 
     private void ExportPdf()
@@ -500,12 +512,31 @@ public sealed class RevenueReportDialog : Form
                 e.MarginBounds.Width,
                 e.MarginBounds.Height);
 
-            bool hasMore = DrawReportDocument(e.Graphics, report, bounds, ref nextItemIndex, isFirstPage, drawAllItems: false);
+            bool hasMore = DrawReportDocument(e.Graphics, report, bounds, ref nextItemIndex, isFirstPage, drawAllItems: false, out float _, dryRun: false);
             isFirstPage = false;
             e.HasMorePages = hasMore;
         };
 
         return doc;
+    }
+
+    private static float MeasureCellHeight(Graphics g, string text, Font font, float cellWidth, float horizontalPad, StringFormat sf, float minHeight, float verticalPad = 6f)
+    {
+        float availW = Math.Max(8f, cellWidth - horizontalPad * 2f);
+        SizeF measured = g.MeasureString(string.IsNullOrEmpty(text) ? " " : text, font, new SizeF(availW, 4000f), sf);
+        return Math.Max(minHeight, (float)Math.Ceiling(measured.Height) + verticalPad);
+    }
+
+    private static float MeasureRowHeight(Graphics g, string[] values, float[] colRatios, float totalWidth, Font font, float horizontalPad, StringFormat[] formats, float minHeight, float verticalPad = 6f)
+    {
+        float rowH = minHeight;
+        for (int i = 0; i < colRatios.Length; i++)
+        {
+            float cw = totalWidth * colRatios[i];
+            float h = MeasureCellHeight(g, values[i], font, cw, horizontalPad, formats[i], minHeight, verticalPad);
+            if (h > rowH) rowH = h;
+        }
+        return rowH;
     }
 
     private static bool DrawReportDocument(
@@ -514,7 +545,9 @@ public sealed class RevenueReportDialog : Form
         RectangleF bounds,
         ref int itemIndex,
         bool isFirstPage,
-        bool drawAllItems)
+        bool drawAllItems,
+        out float usedBottom,
+        bool dryRun)
     {
         float x = bounds.Left;
         float w = bounds.Width;
@@ -540,7 +573,7 @@ public sealed class RevenueReportDialog : Form
         using var fReg = new Font("Times New Roman", 8.5f, FontStyle.Regular);
         using var fSmall = new Font("Times New Roman", 7.8f, FontStyle.Regular);
         using var fSmallBold = new Font("Times New Roman", 7.8f, FontStyle.Bold);
-        using var fTotalBox = new Font("Times New Roman", 11.5f, FontStyle.Bold);
+        using var fTotalBox = new Font("Times New Roman", 11f, FontStyle.Bold);
 
         using var bNavy = new SolidBrush(navy);
         using var bBlue = new SolidBrush(blue);
@@ -551,9 +584,22 @@ public sealed class RevenueReportDialog : Form
         using var pBorder = new Pen(borderColor, 0.8f);
         using var pLine = new Pen(navy, 1f);
 
-        var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        var sfLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-        var sfRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+        using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.Word };
+        using var sfCenterNoWrap = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        using var sfLeftWrap = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.Word };
+        using var sfRightNoWrap = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        using var sfComment = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.Word };
+
+        float lhOrg = fOrg.GetHeight(g) + 2f;
+        float lhOrgSub = fOrgSub.GetHeight(g) + 2f;
+        float lhSmall = fSmall.GetHeight(g) + 2f;
+        float lhSubTitle = fSubTitle.GetHeight(g) + 2f;
+        float lhTitle = fTitle.GetHeight(g) + 4f;
+        float lhSec = fSec.GetHeight(g) + 4f;
+        float lhBold = fBold.GetHeight(g) + 3f;
+        float lhReg = fReg.GetHeight(g) + 3f;
+        float minSmallRowH = Math.Max(20f, fSmall.GetHeight(g) + 8f);
+        float minHeaderRowH = Math.Max(24f, fSmallBold.GetHeight(g) + 8f);
 
         if (isFirstPage)
         {
@@ -561,24 +607,31 @@ public sealed class RevenueReportDialog : Form
             float leftW = w * 0.44f;
             float rightX = x + w * 0.46f;
             float rightW = w * 0.54f;
+            float lineY = y + lhOrg + lhOrgSub + 2f;
 
-            g.DrawString("CÔNG TY CP SPORTCHAIN VN", fOrg, bNavy, new RectangleF(x, y, leftW, 17), sfCenter);
-            g.DrawString("HỆ THỐNG QUẢN LÝ SÂN THỂ THAO", fOrgSub, bMuted, new RectangleF(x, y + 16, leftW, 15), sfCenter);
-            g.DrawLine(pLine, x + leftW * 0.25f, y + 33, x + leftW * 0.75f, y + 33);
-            g.DrawString($"Số: {r.ReportNumber}", fSmall, bMuted, new RectangleF(x, y + 36, leftW, 14), sfCenter);
+            if (!dryRun)
+            {
+                g.DrawString("CÔNG TY CP SPORTCHAIN VN", fOrg, bNavy, new RectangleF(x, y, leftW, lhOrg), sfCenter);
+                g.DrawString("HỆ THỐNG QUẢN LÝ SÂN THỂ THAO", fOrgSub, bMuted, new RectangleF(x, y + lhOrg, leftW, lhOrgSub), sfCenter);
+                g.DrawLine(pLine, x + leftW * 0.25f, lineY, x + leftW * 0.75f, lineY);
+                g.DrawString($"Số: {r.ReportNumber}", fSmall, bMuted, new RectangleF(x, lineY + 3f, leftW, lhSmall), sfCenter);
 
-            g.DrawString("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", fMotto, bNavy, new RectangleF(rightX, y, rightW, 17), sfCenter);
-            g.DrawString("Độc lập - Tự do - Hạnh phúc", fMottoSub, bNavy, new RectangleF(rightX, y + 16, rightW, 15), sfCenter);
-            g.DrawLine(pLine, rightX + rightW * 0.24f, y + 33, rightX + rightW * 0.76f, y + 33);
-            g.DrawString($"Ngày {r.PreparedDate:dd} tháng {r.PreparedDate:MM} năm {r.PreparedDate:yyyy}", fSubTitle, bMuted, new RectangleF(rightX, y + 36, rightW, 14), sfCenter);
+                g.DrawString("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", fMotto, bNavy, new RectangleF(rightX, y, rightW, lhOrg), sfCenter);
+                g.DrawString("Độc lập - Tự do - Hạnh phúc", fMottoSub, bNavy, new RectangleF(rightX, y + lhOrg, rightW, lhOrgSub), sfCenter);
+                g.DrawLine(pLine, rightX + rightW * 0.24f, lineY, rightX + rightW * 0.76f, lineY);
+                g.DrawString($"Ngày {r.PreparedDate:dd} tháng {r.PreparedDate:MM} năm {r.PreparedDate:yyyy}", fSubTitle, bMuted, new RectangleF(rightX, lineY + 3f, rightW, lhSubTitle), sfCenter);
+            }
 
-            y += 62;
+            y = lineY + Math.Max(lhSmall, lhSubTitle) + 14f;
 
             // B. TIÊU ĐỀ BÁO CÁO
-            g.DrawString(r.PeriodTitle, fTitle, bDarkBlue, new RectangleF(x, y, w, 24), sfCenter);
-            y += 24;
-            g.DrawString($"{r.PeriodRangeLabel}  •  Phạm vi: {r.ScopeLabel}", fSubTitle, bMuted, new RectangleF(x, y, w, 17), sfCenter);
-            y += 26;
+            float subTitleH = MeasureCellHeight(g, $"{r.PeriodRangeLabel}  •  Phạm vi: {r.ScopeLabel}", fSubTitle, w, 0f, sfCenter, lhSubTitle, 4f);
+            if (!dryRun)
+            {
+                g.DrawString(r.PeriodTitle, fTitle, bDarkBlue, new RectangleF(x, y, w, lhTitle), sfCenter);
+                g.DrawString($"{r.PeriodRangeLabel}  •  Phạm vi: {r.ScopeLabel}", fSubTitle, bMuted, new RectangleF(x, y + lhTitle, w, subTitleH), sfCenter);
+            }
+            y += lhTitle + subTitleH + 10f;
 
             // C. KHỐI ĐẦU BẢNG (theo form tham khảo: Người lập | Ngày lập | [Tổng doanh thu])
             float infoLeftW = w * 0.56f;
@@ -587,61 +640,75 @@ public sealed class RevenueReportDialog : Form
             float boxGap = 14f;
             float revBoxX = x + infoLeftW + boxGap;
             float revBoxW = w - infoLeftW - boxGap;
-            float revLabelW = revBoxW * 0.52f;
+            float revLabelW = revBoxW * 0.44f;
             float revValW = revBoxW - revLabelW;
+            float infoValH = Math.Max(26f, lhReg + 8f);
+            float revBoxH = Math.Max(34f, fTotalBox.GetHeight(g) + 14f);
 
-            g.DrawString("Người lập báo cáo", fBold, bNavy, new RectangleF(x, y, colPersonW, 20), sfCenter);
-            g.DrawString("Ngày lập", fBold, bNavy, new RectangleF(x + colPersonW, y, colDateW, 20), sfCenter);
+            if (!dryRun)
+            {
+                g.DrawString("Người lập báo cáo", fBold, bNavy, new RectangleF(x, y, colPersonW, lhBold), sfCenter);
+                g.DrawString("Ngày lập", fBold, bNavy, new RectangleF(x + colPersonW, y, colDateW, lhBold), sfCenter);
 
-            g.FillRectangle(bLight, x, y + 20, colPersonW, 26);
-            g.FillRectangle(bLight, x + colPersonW, y + 20, colDateW, 26);
-            g.DrawRectangle(pBorder, x, y + 20, colPersonW, 26);
-            g.DrawRectangle(pBorder, x + colPersonW, y + 20, colDateW, 26);
-            g.DrawString(r.PreparedByName, fReg, bNavy, new RectangleF(x + 6, y + 20, colPersonW - 12, 26), sfCenter);
-            g.DrawString($"{r.PreparedDate:dd/MM/yyyy}", fReg, bNavy, new RectangleF(x + colPersonW + 4, y + 20, colDateW - 8, 26), sfCenter);
+                g.FillRectangle(bLight, x, y + lhBold, colPersonW, infoValH);
+                g.FillRectangle(bLight, x + colPersonW, y + lhBold, colDateW, infoValH);
+                g.DrawRectangle(pBorder, x, y + lhBold, colPersonW, infoValH);
+                g.DrawRectangle(pBorder, x + colPersonW, y + lhBold, colDateW, infoValH);
+                g.DrawString(r.PreparedByName, fReg, bNavy, new RectangleF(x + 6, y + lhBold, colPersonW - 12, infoValH), sfCenter);
+                g.DrawString($"{r.PreparedDate:dd/MM/yyyy}", fReg, bNavy, new RectangleF(x + colPersonW + 4, y + lhBold, colDateW - 8, infoValH), sfCenter);
 
-            // Hộp Tổng doanh thu nổi bật màu xanh
-            g.FillRectangle(bBlue, revBoxX, y + 4, revLabelW, 34);
-            g.DrawRectangle(pBorder, revBoxX, y + 4, revBoxW, 34);
-            g.DrawString("Tổng doanh thu", fBold, Brushes.White, new RectangleF(revBoxX, y + 4, revLabelW, 34), sfCenter);
-            g.DrawString($"{r.TotalRevenue:N0} đ", fTotalBox, bDarkBlue, new RectangleF(revBoxX + revLabelW, y + 4, revValW - 8, 34), sfRight);
+                // Hộp Tổng doanh thu nổi bật màu xanh
+                float boxY = y + Math.Max(0f, (lhBold + infoValH - revBoxH) / 2f);
+                g.FillRectangle(bBlue, revBoxX, boxY, revLabelW, revBoxH);
+                g.DrawRectangle(pBorder, revBoxX, boxY, revBoxW, revBoxH);
+                g.DrawString("Tổng doanh thu", fBold, Brushes.White, new RectangleF(revBoxX + 4, boxY, revLabelW - 8, revBoxH), sfCenter);
+                g.DrawString($"{r.TotalRevenue:N0} đ", fTotalBox, bDarkBlue, new RectangleF(revBoxX + revLabelW + 4, boxY, revValW - 10, revBoxH), sfRightNoWrap);
+            }
 
-            y += 56;
+            y += Math.Max(lhBold + infoValH, revBoxH) + 12f;
 
             // Thanh tóm tắt chỉ tiêu phụ
             string summaryStrip =
                 $"Tổng hóa đơn: {r.TotalInvoices:N0}   |   Tiền sân: {r.CourtFeeTotal:N0} đ   |   " +
-                $"Bán quầy & DV: {r.SupplementTotal:N0} đ   |   Tổng giảm: {r.TotalDiscount:N0} đ   |   " +
-                $"Tiền mặt: {r.CashTotal:N0} đ   |   Chuyển khoản: {r.TransferTotal:N0} đ";
-            g.FillRectangle(bZebra, x, y, w, 24);
-            g.DrawRectangle(pBorder, x, y, w, 24);
-            g.DrawString(summaryStrip, fSmallBold, bNavy, new RectangleF(x + 6, y, w - 12, 24), sfCenter);
-            y += 34;
+                $"Bán quầy & DV: {r.SupplementTotal:N0} đ   |   Tổng giảm: {r.TotalDiscount:N0} đ\n" +
+                $"Tiền mặt: {r.CashTotal:N0} đ   |   Chuyển khoản / Online: {r.TransferTotal:N0} đ";
+            float stripH = MeasureCellHeight(g, summaryStrip, fSmallBold, w, 8f, sfCenter, minHeaderRowH, 10f);
+            if (!dryRun)
+            {
+                g.FillRectangle(bZebra, x, y, w, stripH);
+                g.DrawRectangle(pBorder, x, y, w, stripH);
+                g.DrawString(summaryStrip, fSmallBold, bNavy, new RectangleF(x + 8, y, w - 16, stripH), sfCenter);
+            }
+            y += stripH + 12f;
 
             // D. BẢNG I: TỔNG HỢP THEO CHI NHÁNH
-            g.DrawString("I. TỔNG HỢP DOANH THU THEO CHI NHÁNH", fSec, bNavy, new RectangleF(x, y, w, 18), sfLeft);
-            y += 20;
+            if (!dryRun)
+                g.DrawString("I. TỔNG HỢP DOANH THU THEO CHI NHÁNH", fSec, bNavy, new RectangleF(x, y, w, lhSec), sfLeftWrap);
+            y += lhSec + 3f;
 
             float[] brCols = { 0.05f, 0.27f, 0.08f, 0.13f, 0.12f, 0.12f, 0.10f, 0.13f };
             string[] brHeaders = { "STT", "Chi nhánh", "Số HĐ", "Tiền sân", "Quầy & DV", "Tổng", "Giảm giá", "Thực thu" };
-            float brHeaderH = 22f;
+            StringFormat[] brHdrFormats = { sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter };
+            StringFormat[] brFormats = { sfCenterNoWrap, sfLeftWrap, sfCenterNoWrap, sfRightNoWrap, sfRightNoWrap, sfRightNoWrap, sfRightNoWrap, sfRightNoWrap };
+
+            float brHeaderH = MeasureRowHeight(g, brHeaders, brCols, w, fSmallBold, 3f, brHdrFormats, minHeaderRowH, 8f);
             float cx = x;
-            for (int i = 0; i < brCols.Length; i++)
+            if (!dryRun)
             {
-                float cw = w * brCols[i];
-                g.FillRectangle(bLight, cx, y, cw, brHeaderH);
-                g.DrawRectangle(pBorder, cx, y, cw, brHeaderH);
-                g.DrawString(brHeaders[i], fSmallBold, bNavy, new RectangleF(cx + 3, y, cw - 6, brHeaderH), sfCenter);
-                cx += cw;
+                for (int i = 0; i < brCols.Length; i++)
+                {
+                    float cw = w * brCols[i];
+                    g.FillRectangle(bLight, cx, y, cw, brHeaderH);
+                    g.DrawRectangle(pBorder, cx, y, cw, brHeaderH);
+                    g.DrawString(brHeaders[i], fSmallBold, bNavy, new RectangleF(cx + 3, y, cw - 6, brHeaderH), sfCenter);
+                    cx += cw;
+                }
             }
             y += brHeaderH;
 
             for (int idx = 0; idx < r.BranchRows.Count; idx++)
             {
                 var br = r.BranchRows[idx];
-                float rh = 20f;
-                if (idx % 2 == 1) g.FillRectangle(bZebra, x, y, w, rh);
-
                 string[] vals =
                 {
                     (idx + 1).ToString(),
@@ -653,22 +720,24 @@ public sealed class RevenueReportDialog : Form
                     br.DiscountAmount.ToString("N0"),
                     br.NetAmount.ToString("N0")
                 };
-                cx = x;
-                for (int i = 0; i < brCols.Length; i++)
+                float rh = MeasureRowHeight(g, vals, brCols, w, fSmall, 4f, brFormats, minSmallRowH, 10f);
+                if (!dryRun)
                 {
-                    float cw = w * brCols[i];
-                    g.DrawRectangle(pBorder, cx, y, cw, rh);
-                    var align = i == 1 ? sfLeft : (i == 0 || i == 2 ? sfCenter : sfRight);
-                    g.DrawString(vals[i], fSmall, bNavy, new RectangleF(cx + 4, y, cw - 8, rh), align);
-                    cx += cw;
+                    if (idx % 2 == 1) g.FillRectangle(bZebra, x, y, w, rh);
+                    cx = x;
+                    for (int i = 0; i < brCols.Length; i++)
+                    {
+                        float cw = w * brCols[i];
+                        g.DrawRectangle(pBorder, cx, y, cw, rh);
+                        g.DrawString(vals[i], fSmall, bNavy, new RectangleF(cx + 4, y, cw - 8, rh), brFormats[i]);
+                        cx += cw;
+                    }
                 }
                 y += rh;
             }
 
             // Dòng tổng cộng Bảng I
             {
-                float rh = 21f;
-                g.FillRectangle(bLight, x, y, w, rh);
                 string[] sumVals =
                 {
                     "",
@@ -680,62 +749,70 @@ public sealed class RevenueReportDialog : Form
                     r.TotalDiscount.ToString("N0"),
                     r.TotalRevenue.ToString("N0")
                 };
-                cx = x;
-                for (int i = 0; i < brCols.Length; i++)
+                float rh = MeasureRowHeight(g, sumVals, brCols, w, fSmallBold, 4f, brFormats, minSmallRowH + 2f, 7f);
+                if (!dryRun)
                 {
-                    float cw = w * brCols[i];
-                    g.DrawRectangle(pBorder, cx, y, cw, rh);
-                    var align = i == 1 ? sfLeft : (i == 0 || i == 2 ? sfCenter : sfRight);
-                    g.DrawString(sumVals[i], fSmallBold, bDarkBlue, new RectangleF(cx + 4, y, cw - 8, rh), align);
-                    cx += cw;
+                    g.FillRectangle(bLight, x, y, w, rh);
+                    cx = x;
+                    for (int i = 0; i < brCols.Length; i++)
+                    {
+                        float cw = w * brCols[i];
+                        g.DrawRectangle(pBorder, cx, y, cw, rh);
+                        g.DrawString(sumVals[i], fSmallBold, bDarkBlue, new RectangleF(cx + 4, y, cw - 8, rh), brFormats[i]);
+                        cx += cw;
+                    }
                 }
-                y += rh + 14;
+                y += rh + 14f;
             }
 
             // E. TIÊU ĐỀ BẢNG II: CHI TIẾT HẠNG MỤC / SẢN PHẨM (theo form tham khảo Ảnh 2)
-            g.DrawString("II. CHI TIẾT DOANH THU THEO HẠNG MỤC / SẢN PHẨM", fSec, bNavy, new RectangleF(x, y, w, 18), sfLeft);
-            y += 20;
+            if (!dryRun)
+                g.DrawString("II. CHI TIẾT DOANH THU THEO HẠNG MỤC / SẢN PHẨM", fSec, bNavy, new RectangleF(x, y, w, lhSec), sfLeftWrap);
+            y += lhSec + 3f;
         }
         else
         {
-            g.DrawString($"II. CHI TIẾT DOANH THU (tiếp theo — {r.ReportNumber})", fSec, bNavy, new RectangleF(x, y, w, 18), sfLeft);
-            y += 20;
+            if (!dryRun)
+                g.DrawString($"II. CHI TIẾT DOANH THU (tiếp theo — {r.ReportNumber})", fSec, bNavy, new RectangleF(x, y, w, lhSec), sfLeftWrap);
+            y += lhSec + 3f;
         }
 
         // Cột Bảng II sát form tham khảo: Mã hàng | Tên sản phẩm | Mô tả | Giá | SL | Tổng | Giảm giá | Tổng giảm | Thực thu
-        float[] itCols = { 0.09f, 0.21f, 0.17f, 0.09f, 0.06f, 0.10f, 0.07f, 0.09f, 0.12f };
+        float[] itCols = { 0.085f, 0.23f, 0.21f, 0.085f, 0.045f, 0.095f, 0.065f, 0.085f, 0.10f };
         string[] itHeaders = { "Mã hàng", "Tên sản phẩm / Hạng mục", "Mô tả", "Giá TB", "SL", "Tổng", "Giảm %", "Tổng giảm", "Thực thu" };
-        float itHeaderH = 22f;
+        StringFormat[] itHdrFormats = { sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter, sfCenter };
+        StringFormat[] itFormats = { sfCenterNoWrap, sfLeftWrap, sfLeftWrap, sfRightNoWrap, sfCenterNoWrap, sfRightNoWrap, sfCenterNoWrap, sfRightNoWrap, sfRightNoWrap };
+
+        float itHeaderH = MeasureRowHeight(g, itHeaders, itCols, w, fSmallBold, 2f, itHdrFormats, minHeaderRowH, 8f);
         float itX = x;
-        for (int i = 0; i < itCols.Length; i++)
+        if (!dryRun)
         {
-            float cw = w * itCols[i];
-            g.FillRectangle(bLight, itX, y, cw, itHeaderH);
-            g.DrawRectangle(pBorder, itX, y, cw, itHeaderH);
-            g.DrawString(itHeaders[i], fSmallBold, bNavy, new RectangleF(itX + 2, y, cw - 4, itHeaderH), sfCenter);
-            itX += cw;
+            for (int i = 0; i < itCols.Length; i++)
+            {
+                float cw = w * itCols[i];
+                g.FillRectangle(bLight, itX, y, cw, itHeaderH);
+                g.DrawRectangle(pBorder, itX, y, cw, itHeaderH);
+                g.DrawString(itHeaders[i], fSmallBold, bNavy, new RectangleF(itX + 2, y, cw - 4, itHeaderH), sfCenter);
+                itX += cw;
+            }
         }
         y += itHeaderH;
 
-        float itemRowH = 20f;
         if (r.Items.Count == 0 && itemIndex == 0)
         {
-            g.DrawRectangle(pBorder, x, y, w, 24);
-            g.DrawString("Chưa phát sinh dữ liệu doanh thu trong kỳ báo cáo này.", fSmall, bMuted, new RectangleF(x, y, w, 24), sfCenter);
-            y += 24;
+            float emptyH = Math.Max(26f, minSmallRowH + 4f);
+            if (!dryRun)
+            {
+                g.DrawRectangle(pBorder, x, y, w, emptyH);
+                g.DrawString("Chưa phát sinh dữ liệu doanh thu trong kỳ báo cáo này.", fSmall, bMuted, new RectangleF(x, y, w, emptyH), sfCenter);
+            }
+            y += emptyH;
         }
         else
         {
             while (itemIndex < r.Items.Count)
             {
-                if (!drawAllItems && y + itemRowH > bottomLimit - 24)
-                {
-                    return true; // còn trang tiếp theo
-                }
-
                 var it = r.Items[itemIndex];
-                if (itemIndex % 2 == 1) g.FillRectangle(bZebra, x, y, w, itemRowH);
-
                 string[] vals =
                 {
                     it.Code,
@@ -748,27 +825,30 @@ public sealed class RevenueReportDialog : Form
                     it.DiscountAmount.ToString("N0"),
                     it.NetAmount.ToString("N0")
                 };
-                itX = x;
-                for (int i = 0; i < itCols.Length; i++)
+
+                float itemRowH = MeasureRowHeight(g, vals, itCols, w, fSmall, 4f, itFormats, minSmallRowH, 11f);
+                if (!drawAllItems && y + itemRowH > bottomLimit - 24f)
                 {
-                    float cw = w * itCols[i];
-                    g.DrawRectangle(pBorder, itX, y, cw, itemRowH);
-                    var align = i is 1 or 2 ? sfLeft : (i is 0 or 4 or 6 ? sfCenter : sfRight);
-                    g.DrawString(vals[i], fSmall, bNavy, new RectangleF(itX + 3, y, cw - 6, itemRowH), align);
-                    itX += cw;
+                    usedBottom = y;
+                    return true; // còn trang tiếp theo
+                }
+
+                if (!dryRun)
+                {
+                    if (itemIndex % 2 == 1) g.FillRectangle(bZebra, x, y, w, itemRowH);
+                    itX = x;
+                    for (int i = 0; i < itCols.Length; i++)
+                    {
+                        float cw = w * itCols[i];
+                        g.DrawRectangle(pBorder, itX, y, cw, itemRowH);
+                        g.DrawString(vals[i], fSmall, bNavy, new RectangleF(itX + 4, y, cw - 8, itemRowH), itFormats[i]);
+                        itX += cw;
+                    }
                 }
                 y += itemRowH;
                 itemIndex++;
             }
         }
-
-        // Nếu không đủ chỗ cho phần nhận xét + chữ ký trên trang in A4 -> sang trang mới
-        if (!drawAllItems && y + 150 > bottomLimit)
-        {
-            return true;
-        }
-
-        y += 14;
 
         // F. PHẦN NHẬN XÉT & KÝ XÁC NHẬN HÀNH CHÍNH
         var topBranch = r.BranchRows.OrderByDescending(b => b.NetAmount).FirstOrDefault();
@@ -780,27 +860,45 @@ public sealed class RevenueReportDialog : Form
               (topBranch != null ? $"Đơn vị dẫn đầu: {topBranch.BranchName} ({topBranch.NetAmount:N0} đ)." : "")
             : "Trong kỳ báo cáo chưa ghi nhận hóa đơn phát sinh.";
 
-        g.DrawString("III. NHẬN XÉT TÓM TẮT", fSec, bNavy, new RectangleF(x, y, w, 17), sfLeft);
-        y += 18;
-        g.DrawString(comment, fReg, bNavy, new RectangleF(x, y, w, 34), new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near });
-        y += 42;
+        float commentH = MeasureCellHeight(g, comment, fReg, w, 0f, sfComment, lhReg * 1.6f, 6f);
+        float sigGap = Math.Max(54f, lhBold * 3.5f);
+        float footerH = 14f + lhSec + 4f + commentH + 12f + lhBold + lhSubTitle + sigGap + lhBold + 8f;
+
+        // Nếu không đủ chỗ cho phần nhận xét + chữ ký trên trang in A4 -> sang trang mới
+        if (!drawAllItems && y + footerH > bottomLimit)
+        {
+            usedBottom = y;
+            return true;
+        }
+
+        y += 14f;
+        if (!dryRun)
+        {
+            g.DrawString("III. NHẬN XÉT TÓM TẮT", fSec, bNavy, new RectangleF(x, y, w, lhSec), sfLeftWrap);
+            g.DrawString(comment, fReg, bNavy, new RectangleF(x, y + lhSec + 4f, w, commentH), sfComment);
+        }
+        y += lhSec + 4f + commentH + 12f;
 
         float sigW = w / 3f;
         string[] sigTitles = { "NGƯỜI LẬP BÁO CÁO", "KẾ TOÁN / QUẢN LÝ", "GIÁM ĐỐC PHÊ DUYỆT" };
         string[] sigNotes = { "(Ký, ghi rõ họ tên)", "(Ký, ghi rõ họ tên)", "(Ký, đóng dấu)" };
         string[] sigNames = { r.PreparedByName, "", "" };
 
-        for (int i = 0; i < 3; i++)
+        if (!dryRun)
         {
-            float sx = x + sigW * i;
-            g.DrawString(sigTitles[i], fBold, bNavy, new RectangleF(sx, y, sigW, 16), sfCenter);
-            g.DrawString(sigNotes[i], fSubTitle, bMuted, new RectangleF(sx, y + 16, sigW, 14), sfCenter);
-            if (!string.IsNullOrWhiteSpace(sigNames[i]))
+            for (int i = 0; i < 3; i++)
             {
-                g.DrawString(sigNames[i], fBold, bNavy, new RectangleF(sx, y + 72, sigW, 16), sfCenter);
+                float sx = x + sigW * i;
+                g.DrawString(sigTitles[i], fBold, bNavy, new RectangleF(sx, y, sigW, lhBold), sfCenter);
+                g.DrawString(sigNotes[i], fSubTitle, bMuted, new RectangleF(sx, y + lhBold, sigW, lhSubTitle), sfCenter);
+                if (!string.IsNullOrWhiteSpace(sigNames[i]))
+                {
+                    g.DrawString(sigNames[i], fBold, bNavy, new RectangleF(sx, y + lhBold + lhSubTitle + sigGap, sigW, lhBold), sfCenter);
+                }
             }
         }
 
+        usedBottom = y + lhBold + lhSubTitle + sigGap + lhBold + 8f;
         return false;
     }
 
