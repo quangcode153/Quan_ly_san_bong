@@ -402,12 +402,23 @@ public partial class MainForm : Form
 
         _courtMatrixGrid.BookingRequested += async (s, e) =>
         {
+            var slotEnd = e.Cell.BookingDate.Date + e.TimeSlot.EndTime;
+            if (slotEnd <= DateTime.Now)
+            {
+                MessageBox.Show(
+                    $"Khung giờ {e.TimeSlot.DisplayName} ngày {e.Cell.BookingDate:dd/MM/yyyy} đã qua thời gian hiện tại.\nVui lòng chọn ca từ khung giờ hiện tại trở về sau.",
+                    "Khung giờ đã qua",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
             int branchId = _fullMatrixData?.BranchId ?? UserSession.BranchId;
             using var dialog = new BookingCreateDialog(e.Cell, e.Row, e.TimeSlot, branchId);
             dialog.ShowDialog(this);
             if (dialog.HasDataChanged)
             {
-                _courtMatrixGrid.Invalidate();
+                await LoadMatrixDataAsync();
                 await LoadBookingsDataAsync();
                 _lblMatrixStatusInfo.Text = $"Đã tạo đơn {dialog.CreatedBooking?.BookingCode ?? ""} cho {e.Row.CourtName} ({e.TimeSlot.DisplayName}).";
             }

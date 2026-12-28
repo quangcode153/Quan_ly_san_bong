@@ -219,8 +219,8 @@ namespace BTLtruc_quan.WinForms.Forms
                 {
                     RefreshQuickChipsByRole(DpiHelper.GetScaleFactor(this));
                     _lblStatus.Text = healthy
-                        ? $"Đã kết nối AI ({NetworkConfig.ChatbotBaseUrl}) • Role: {UserSession.Role}"
-                        : $"Chưa kết nối được AI ({NetworkConfig.ChatbotBaseUrl})";
+                        ? "Sẵn sàng hỗ trợ 24/7"
+                        : "Tạm thời mất kết nối Trợ lý AI";
                     _lblStatus.ForeColor = healthy
                         ? Color.FromArgb(52, 211, 153)
                         : Color.FromArgb(248, 113, 113);
