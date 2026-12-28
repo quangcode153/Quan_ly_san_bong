@@ -132,6 +132,17 @@ public class LoginForm : Form
         {
             _txtPassword.UseSystemPasswordChar = !_chkShowPassword.Checked;
         };
+
+        var lnkRegister = new LinkLabel
+        {
+            Text = "Tạo tài khoản mới (Khách)",
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            LinkColor = UITheme.PrimaryDark,
+            ActiveLinkColor = UITheme.Primary,
+            AutoSize = true,
+            Location = new Point(pad + fieldWidth - DpiHelper.Scale(170, factor), y)
+        };
+        lnkRegister.LinkClicked += async (_, _) => await OpenRegisterDialogAsync();
         y += DpiHelper.Scale(28, factor);
 
         _lblError = new Label
@@ -209,7 +220,7 @@ public class LoginForm : Form
 
         Controls.AddRange(new Control[]
         {
-            lblUser, _txtUsername, lblPass, _txtPassword, _chkShowPassword,
+            lblUser, _txtUsername, lblPass, _txtPassword, _chkShowPassword, lnkRegister,
             _lblError, _btnLogin, lblQuickLogin
         });
         Controls.AddRange(quickControls.ToArray());
@@ -282,6 +293,90 @@ public class LoginForm : Form
                 _btnLogin.Enabled = true;
                 foreach (var btn in _quickButtons) btn.Enabled = true;
             }
+        }
+    }
+
+    private async Task OpenRegisterDialogAsync()
+    {
+        float factor = DpiHelper.GetScaleFactor(this);
+        using var dlg = new Form
+        {
+            Text = "Đăng ký tài khoản Khách hàng mới",
+            Size = new Size(DpiHelper.Scale(430, factor), DpiHelper.Scale(370, factor)),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Color.White
+        };
+
+        var txtName = new TextBox { Left = DpiHelper.Scale(145, factor), Top = DpiHelper.Scale(24, factor), Width = DpiHelper.Scale(245, factor), PlaceholderText = "Nguyễn Văn A" };
+        var txtPhone = new TextBox { Left = DpiHelper.Scale(145, factor), Top = DpiHelper.Scale(66, factor), Width = DpiHelper.Scale(245, factor), PlaceholderText = "09xxxxxxxx" };
+        var txtEmail = new TextBox { Left = DpiHelper.Scale(145, factor), Top = DpiHelper.Scale(108, factor), Width = DpiHelper.Scale(245, factor), PlaceholderText = "email@gmail.com (không bắt buộc)" };
+        var txtPass = new TextBox { Left = DpiHelper.Scale(145, factor), Top = DpiHelper.Scale(150, factor), Width = DpiHelper.Scale(245, factor), UseSystemPasswordChar = true };
+        var txtConfirm = new TextBox { Left = DpiHelper.Scale(145, factor), Top = DpiHelper.Scale(192, factor), Width = DpiHelper.Scale(245, factor), UseSystemPasswordChar = true };
+        var lblErr = new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(230, factor), Width = DpiHelper.Scale(370, factor), Height = DpiHelper.Scale(32, factor), ForeColor = ColorTranslator.FromHtml("#DC2626") };
+        var btnSubmit = new ModernButton
+        {
+            Text = "Đăng ký ngay",
+            BackgroundColor = UITheme.Primary,
+            HoverColor = UITheme.PrimaryDark,
+            ForeColor = Color.White,
+            Location = new Point(DpiHelper.Scale(145, factor), DpiHelper.Scale(272, factor)),
+            Size = new Size(DpiHelper.Scale(150, factor), DpiHelper.Scale(38, factor)),
+            CornerRadius = 6
+        };
+        var btnCancel = new Button { Text = "Hủy", Left = DpiHelper.Scale(305, factor), Top = DpiHelper.Scale(272, factor), Width = DpiHelper.Scale(85, factor), Height = DpiHelper.Scale(38, factor), DialogResult = DialogResult.Cancel };
+
+        dlg.Controls.AddRange(new Control[]
+        {
+            new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(27, factor), Text = "Họ và tên (*):", AutoSize = true }, txtName,
+            new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(69, factor), Text = "Số điện thoại (*):", AutoSize = true }, txtPhone,
+            new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(111, factor), Text = "Email:", AutoSize = true }, txtEmail,
+            new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(153, factor), Text = "Mật khẩu (*):", AutoSize = true }, txtPass,
+            new Label { Left = DpiHelper.Scale(20, factor), Top = DpiHelper.Scale(195, factor), Text = "Nhập lại MK (*):", AutoSize = true }, txtConfirm,
+            lblErr, btnSubmit, btnCancel
+        });
+
+        btnSubmit.Click += async (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(txtName.Text) || string.IsNullOrWhiteSpace(txtPhone.Text) || txtPass.Text.Length < 6)
+            {
+                lblErr.Text = "Vui lòng nhập họ tên, SĐT và mật khẩu tối thiểu 6 ký tự.";
+                return;
+            }
+            if (txtPass.Text != txtConfirm.Text)
+            {
+                lblErr.Text = "Mật khẩu nhập lại chưa khớp.";
+                return;
+            }
+
+            btnSubmit.Enabled = false;
+            lblErr.Text = string.Empty;
+            try
+            {
+                await AuthApiService.RegisterAsync(new RegisterCustomerDto
+                {
+                    FullName = txtName.Text.Trim(),
+                    Phone = txtPhone.Text.Trim(),
+                    Email = string.IsNullOrWhiteSpace(txtEmail.Text) ? null : txtEmail.Text.Trim(),
+                    Password = txtPass.Text
+                });
+                MessageBox.Show("Đăng ký tài khoản thành công! Hệ thống sẽ tự động đăng nhập.", "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                dlg.DialogResult = DialogResult.OK;
+                dlg.Close();
+            }
+            catch (Exception ex)
+            {
+                lblErr.Text = ex.Message;
+                btnSubmit.Enabled = true;
+            }
+        };
+
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+        {
+            DialogResult = DialogResult.OK;
+            Close();
         }
     }
 }

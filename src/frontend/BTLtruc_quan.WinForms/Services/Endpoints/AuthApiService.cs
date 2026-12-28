@@ -25,6 +25,22 @@ public class AuthApiService : BaseApiClient
     }
 
     /// <summary>
+    /// Đăng ký tài khoản khách hàng mới (/api/auth/register)
+    /// </summary>
+    public static async Task<LoginResponseDto> RegisterAsync(RegisterCustomerDto request, CancellationToken cancellationToken = default)
+    {
+        var response = await PostAsync<LoginResponseDto>("auth/register", request, cancellationToken);
+        if (response != null && !string.IsNullOrEmpty(response.Token))
+        {
+            var branchId = (int)(response.User?.BranchId ?? 1);
+            var branchName = response.User?.BranchName ?? "Cụm Sân Thể Thao Cầu Giấy";
+            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName);
+            UserSession.RefreshToken = response.RefreshToken;
+        }
+        return response!;
+    }
+
+    /// <summary>
     /// Lấy thông tin hồ sơ tài khoản hiện hành
     /// </summary>
     public static async Task<UserDto> GetProfileAsync(CancellationToken cancellationToken = default)
