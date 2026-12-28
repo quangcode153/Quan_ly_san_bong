@@ -67,13 +67,16 @@ public partial class MainForm : Form
 
     // POS & Bookings Management Controls (BTL-21)
     private string _quickStatusFilter = "All";
+    private ComboBox? _cboBookingsMode;
     private DateTimePicker _dtpBookingsDate = null!;
     private ComboBox _cboBookingStatusFilter = null!;
     private SearchTextBox _txtSearchBookings = null!;
     private DataGridView _dgvBookings = null!;
+    private DataGridView? _dgvDirectInvoices;
     private EmptyStateControl _emptyBookingsState = null!;
     private Label _lblBookingsSummary = null!;
     private List<BookingDto> _allBookingsData = new();
+    private List<InvoiceDto> _allDirectInvoices = new();
     private ModernButton? _btnQuickCheckIn;
     private ModernButton? _btnQuickEmergencySwap;
     private FlowLayoutPanel? _pnlSchedulePosActions;
@@ -906,6 +909,14 @@ public partial class MainForm : Form
         if (_btnBookingsOpenPos != null) _btnBookingsOpenPos.Visible = canUsePos;
         if (_btnBookingsConfirmDeposit != null) _btnBookingsConfirmDeposit.Visible = canUsePos;
         if (_btnBookingsPrintReceipt != null) _btnBookingsPrintReceipt.Visible = canUsePos;
+        if (_cboBookingsMode != null)
+        {
+            _cboBookingsMode.Visible = canUsePos;
+            if (isCustomer && _cboBookingsMode.SelectedIndex != 0)
+            {
+                _cboBookingsMode.SelectedIndex = 0;
+            }
+        }
         if (_btnCustomerViewQr != null) _btnCustomerViewQr.Visible = isCustomer;
         if (_btnCustomerBuyGear != null) _btnCustomerBuyGear.Visible = false;
 

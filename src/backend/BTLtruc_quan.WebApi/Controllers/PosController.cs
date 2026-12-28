@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.WebApi.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -258,6 +259,22 @@ public class PosController : ControllerBase
         {
             return BadRequest(ApiResponse<PosCheckoutResponseDto>.Fail(ex.Message));
         }
+    }
+
+    /// <summary>
+    /// Lấy danh sách hóa đơn bán lẻ riêng tại quầy (không gộp với đơn đặt sân)
+    /// </summary>
+    [HttpGet("direct-invoices")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
+    public async Task<ActionResult<ApiResponse<List<InvoiceDto>>>> GetDirectSaleInvoices(
+        [FromQuery] int? branchId,
+        [FromQuery] DateTime? date,
+        CancellationToken cancellationToken)
+    {
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+        long? callerBranchId = long.TryParse(User.FindFirstValue("branchId"), out var bId) ? bId : null;
+        var list = await _posService.GetDirectSaleInvoicesAsync(role, (int?)callerBranchId, branchId, date, cancellationToken);
+        return Ok(ApiResponse<List<InvoiceDto>>.Ok(list));
     }
 
     /// <summary>

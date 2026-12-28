@@ -79,6 +79,11 @@ public interface IPosService
     Task<CashFlowSummaryDto> GetProductAndCashFlowAnalyticsAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 30, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lấy danh sách hóa đơn bán lẻ riêng tại quầy (không gộp với đơn đặt sân)
+    /// </summary>
+    Task<List<InvoiceDto>> GetDirectSaleInvoicesAsync(string callerRole, int? callerBranchId, int? requestedBranchId, DateTime? date, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Tổng quan Dashboard toàn chuỗi hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường theo ngày
     /// </summary>
     Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, CancellationToken cancellationToken = default);

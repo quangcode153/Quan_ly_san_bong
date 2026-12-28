@@ -61,6 +61,15 @@ public class PosApiService : BaseApiClient
         return await PostAsync<PosCheckoutResponseDto>("pos/counter-sale", request, cancellationToken);
     }
 
+    public static async Task<List<InvoiceDto>> GetDirectInvoicesAsync(int? branchId = null, DateTime? date = null, CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (branchId.HasValue && branchId.Value > 0) query.Add($"branchId={branchId.Value}");
+        if (date.HasValue) query.Add($"date={date.Value:yyyy-MM-dd}");
+        string path = query.Count > 0 ? $"pos/direct-invoices?{string.Join("&", query)}" : "pos/direct-invoices";
+        return await GetAsync<List<InvoiceDto>>(path, cancellationToken);
+    }
+
     /// <summary>
     /// Chế độ 2: Gộp thực phẩm / dụng cụ vào Bill của đơn đặt sân
     /// </summary>

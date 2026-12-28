@@ -61,6 +61,20 @@ public partial class MainForm : Form
             BackColor = Color.Transparent
         };
 
+        _cboBookingsMode = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(12, factor), 0)
+        };
+        _cboBookingsMode.Items.AddRange(new object[]
+        {
+            "Đơn đặt sân",
+            "Bill mua lẻ quầy"
+        });
+        _cboBookingsMode.SelectedIndex = 0;
+
         var lblDate = new Label
         {
             Text = "📅 Ngày:",
@@ -121,7 +135,19 @@ public partial class MainForm : Form
         _txtSearchBookings.SearchSubmitted += (s, q) => FilterBookingsGrid();
         _txtSearchBookings.TextChanged += (s, e) => FilterBookingsGrid();
 
-        leftFilterFlow.Controls.AddRange(new Control[] { lblDate, _dtpBookingsDate, lblStatus, _cboBookingStatusFilter, _txtSearchBookings });
+        leftFilterFlow.Controls.AddRange(new Control[] { _cboBookingsMode, lblDate, _dtpBookingsDate, lblStatus, _cboBookingStatusFilter, _txtSearchBookings });
+
+        _cboBookingsMode.SelectedIndexChanged += async (s, e) =>
+        {
+            bool isDirect = _cboBookingsMode.SelectedIndex == 1;
+            lblStatus.Visible = !isDirect;
+            _cboBookingStatusFilter.Visible = !isDirect;
+            if (_btnBookingsPrintReceipt != null)
+                _btnBookingsPrintReceipt.Text = isDirect ? "Xem / In Bill PDF" : "In Hóa Đơn Tạm";
+            if (_btnBookingsConfirmDeposit != null)
+                _btnBookingsConfirmDeposit.Visible = !isDirect && CanUsePosOperations(UserSession.Role);
+            await LoadBookingsDataAsync();
+        };
 
         // Nút hành động bên phải
         var rightActionFlow = new FlowLayoutPanel
@@ -363,6 +389,53 @@ public partial class MainForm : Form
         };
 
         pnlGridContainer.Controls.Add(_dgvBookings);
+
+        _dgvDirectInvoices = new DataGridView
+        {
+            Dock = DockStyle.Fill,
+            BackgroundColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false,
+            ReadOnly = true,
+            RowHeadersVisible = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            EnableHeadersVisualStyles = false,
+            GridColor = UITheme.BorderColor,
+            Visible = false
+        };
+        _dgvDirectInvoices.ColumnHeadersDefaultCellStyle.BackColor = UITheme.LightBackground;
+        _dgvDirectInvoices.ColumnHeadersDefaultCellStyle.ForeColor = UITheme.TextPrimary;
+        _dgvDirectInvoices.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold);
+        _dgvDirectInvoices.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        _dgvDirectInvoices.ColumnHeadersHeight = DpiHelper.Scale(52, factor);
+        _dgvDirectInvoices.DefaultCellStyle.Font = new Font("Segoe UI", Math.Max(8.5f, 9f * factor), FontStyle.Regular);
+        _dgvDirectInvoices.DefaultCellStyle.ForeColor = UITheme.TextPrimary;
+        _dgvDirectInvoices.DefaultCellStyle.SelectionBackColor = UITheme.PrimaryLight;
+        _dgvDirectInvoices.DefaultCellStyle.SelectionForeColor = UITheme.TextPrimary;
+        _dgvDirectInvoices.RowTemplate.Height = DpiHelper.Scale(38, factor);
+        _dgvDirectInvoices.DefaultCellStyle.Padding = new Padding(DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor));
+        _dgvDirectInvoices.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mã Hóa Đơn", FillWeight = 16 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thời Gian", FillWeight = 13 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Khách Hàng", FillWeight = 17 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "SĐT", FillWeight = 12 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Vật Phẩm / Sản Phẩm", FillWeight = 28 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thanh Toán", FillWeight = 16 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Giảm Giá", FillWeight = 11 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tổng Tiền", FillWeight = 13 });
+        _dgvDirectInvoices.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thu Ngân", FillWeight = 14 });
+        _dgvDirectInvoices.CellDoubleClick += (s, e) =>
+        {
+            if (e.RowIndex >= 0 && e.RowIndex < _dgvDirectInvoices.Rows.Count)
+            {
+                ShowSelectedInvoicePreview();
+            }
+        };
+
+        pnlGridContainer.Controls.Add(_dgvDirectInvoices);
         pnlGridContainer.Controls.Add(_emptyBookingsState);
 
         _pnlBookingsView.Controls.Add(pnlGridContainer);
@@ -374,6 +447,21 @@ public partial class MainForm : Form
     {
         var selectedDate = _dtpBookingsDate?.Value.Date ?? DateTime.Today;
         int branchId = UserSession.BranchId;
+        bool isDirectMode = _cboBookingsMode?.SelectedIndex == 1 && CanUsePosOperations(UserSession.Role);
+
+        if (isDirectMode)
+        {
+            try
+            {
+                _allDirectInvoices = await PosApiService.GetDirectInvoicesAsync(branchId, selectedDate);
+            }
+            catch
+            {
+                _allDirectInvoices = new List<InvoiceDto>();
+            }
+            FilterDirectInvoicesGrid();
+            return;
+        }
 
         try
         {
@@ -390,7 +478,13 @@ public partial class MainForm : Form
 
     private void FilterBookingsGrid()
     {
+        if (_cboBookingsMode?.SelectedIndex == 1 && CanUsePosOperations(UserSession.Role))
+        {
+            FilterDirectInvoicesGrid();
+            return;
+        }
         if (_dgvBookings == null) return;
+        if (_dgvDirectInvoices != null) _dgvDirectInvoices.Visible = false;
 
         string query = _txtSearchBookings?.Text.Trim().ToLowerInvariant() ?? "";
         int statusIdx = _cboBookingStatusFilter?.SelectedIndex ?? 0;
@@ -559,8 +653,82 @@ public partial class MainForm : Form
         qrDialog.ShowDialog(this);
     }
 
+    private void FilterDirectInvoicesGrid()
+    {
+        if (_dgvDirectInvoices == null) return;
+
+        if (_dgvBookings != null) _dgvBookings.Visible = false;
+        string query = _txtSearchBookings?.Text.Trim().ToLowerInvariant() ?? "";
+
+        var filtered = _allDirectInvoices.Where(inv =>
+            string.IsNullOrWhiteSpace(query) ||
+            (inv.InvoiceCode ?? string.Empty).ToLowerInvariant().Contains(query) ||
+            (inv.CustomerName ?? string.Empty).ToLowerInvariant().Contains(query) ||
+            (inv.CustomerPhone ?? string.Empty).ToLowerInvariant().Contains(query) ||
+            (inv.SupplementSummary ?? string.Empty).ToLowerInvariant().Contains(query) ||
+            (inv.PaymentMethodName ?? string.Empty).ToLowerInvariant().Contains(query) ||
+            (inv.CashierName ?? string.Empty).ToLowerInvariant().Contains(query)
+        ).ToList();
+
+        _dgvDirectInvoices.Rows.Clear();
+        foreach (var inv in filtered)
+        {
+            string itemsText = !string.IsNullOrWhiteSpace(inv.SupplementSummary)
+                ? inv.SupplementSummary!
+                : string.Join(", ", inv.ServiceDetails.Select(d => $"{d.ServiceItemName} x{d.Quantity}"));
+            int idx = _dgvDirectInvoices.Rows.Add(
+                inv.InvoiceCode,
+                inv.CreatedAt.ToString("HH:mm dd/MM/yyyy"),
+                inv.CustomerName,
+                string.IsNullOrWhiteSpace(inv.CustomerPhone) ? "—" : inv.CustomerPhone,
+                itemsText,
+                inv.PaymentMethodName,
+                $"{inv.DiscountAmount:N0}đ",
+                $"{inv.TotalAmount:N0}đ",
+                inv.CashierName);
+            _dgvDirectInvoices.Rows[idx].Tag = inv;
+        }
+
+        bool hasData = filtered.Count > 0;
+        _dgvDirectInvoices.Visible = hasData;
+        if (_emptyBookingsState != null)
+        {
+            _emptyBookingsState.Visible = !hasData;
+            if (!hasData)
+            {
+                _emptyBookingsState.Title = "Chưa có bill bán lẻ nào trong ngày";
+                _emptyBookingsState.Description = "Không có hóa đơn bán lẻ vật phẩm / đồ uống nào khớp với ngày hoặc từ khóa tìm kiếm.";
+                _emptyBookingsState.ActionButtonText = "Mở Quầy POS Tạo Bill Mới";
+                _emptyBookingsState.ShowActionButton = true;
+            }
+        }
+
+        if (_lblBookingsSummary != null)
+        {
+            decimal totalRev = filtered.Sum(x => x.TotalAmount);
+            _lblBookingsSummary.Text = $"Tổng số: {filtered.Count} bill bán lẻ quầy  |  Tổng doanh thu bán lẻ: {totalRev:N0} đ";
+        }
+    }
+
     private void ShowSelectedInvoicePreview()
     {
+        if (_cboBookingsMode?.SelectedIndex == 1 && _dgvDirectInvoices != null && CanUsePosOperations(UserSession.Role))
+        {
+            InvoiceDto? selectedInv = _dgvDirectInvoices.SelectedRows.Count > 0
+                ? _dgvDirectInvoices.SelectedRows[0].Tag as InvoiceDto
+                : _allDirectInvoices.FirstOrDefault();
+
+            if (selectedInv == null)
+            {
+                MessageBox.Show("Vui lòng chọn một bill bán lẻ trên bảng để xem hoặc in PDF.", "Chưa chọn bill", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using var directPreview = new InvoicePreviewDialog(selectedInv);
+            directPreview.ShowDialog(this);
+            return;
+        }
+
         BookingDto? selectedBooking = null;
         if (_dgvBookings.SelectedRows.Count > 0)
         {

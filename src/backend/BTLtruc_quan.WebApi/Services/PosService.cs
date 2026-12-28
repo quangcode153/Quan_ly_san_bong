@@ -1112,4 +1112,81 @@ public class PosService : IPosService
             DailyTrend = dailyTrend
         };
     }
+
+    public async Task<List<InvoiceDto>> GetDirectSaleInvoicesAsync(
+        string callerRole,
+        int? callerBranchId,
+        int? requestedBranchId,
+        DateTime? date,
+        CancellationToken cancellationToken = default)
+    {
+        bool isAdmin = string.Equals(callerRole, "ADMIN", StringComparison.OrdinalIgnoreCase);
+        int? effectiveBranchId = isAdmin
+            ? (requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null)
+            : (callerBranchId ?? requestedBranchId);
+
+        var query = _context.Invoices
+            .AsNoTracking()
+            .Include(i => i.Items)
+            .Where(i => i.BookingId == null || i.SaleMode == "Direct");
+
+        if (effectiveBranchId.HasValue && effectiveBranchId.Value > 0)
+        {
+            long bid = effectiveBranchId.Value;
+            query = query.Where(i => i.BranchId == bid);
+        }
+
+        if (date.HasValue)
+        {
+            var startUtc = DateTime.SpecifyKind(date.Value.Date, DateTimeKind.Unspecified).AddHours(-7);
+            var endUtc = startUtc.AddDays(1);
+            query = query.Where(i => i.IssuedAt >= startUtc && i.IssuedAt < endUtc);
+        }
+
+        var invoices = await query
+            .OrderByDescending(i => i.IssuedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        var branchMap = await _context.Branches
+            .AsNoTracking()
+            .ToDictionaryAsync(b => b.Id, cancellationToken);
+
+        return invoices.Select(i =>
+        {
+            branchMap.TryGetValue(i.BranchId, out var branch);
+            return new InvoiceDto
+            {
+                Id = (int)i.Id,
+                InvoiceCode = i.InvoiceNo,
+                BookingId = (int)(i.BookingId ?? 0),
+                BookingCode = string.Empty,
+                BranchId = (int)i.BranchId,
+                BranchName = branch?.Name ?? string.Empty,
+                BranchAddress = branch?.Address ?? string.Empty,
+                BranchPhone = branch?.Phone ?? string.Empty,
+                CustomerName = string.IsNullOrWhiteSpace(i.CustomerName) ? "Khách mua lẻ tại quầy" : i.CustomerName,
+                CustomerPhone = i.CustomerPhone ?? string.Empty,
+                CourtFee = i.CourtFee,
+                ServiceFee = 0m,
+                SupplementAmount = i.SupplementAmount,
+                SupplementSummary = i.SupplementSummary,
+                SaleMode = i.SaleMode,
+                DiscountAmount = i.DiscountAmount,
+                DepositPaid = 0m,
+                CashGiven = i.TotalAmount,
+                PaymentMethod = i.PaymentMethod,
+                CashierName = i.IssuedByName ?? "Thu ngân",
+                CreatedAt = i.IssuedAt.AddHours(7),
+                ServiceDetails = i.Items.Select(it => new BookingServiceDetailDto
+                {
+                    ServiceItemId = (int)(it.CounterProductId ?? 0),
+                    ServiceItemName = string.IsNullOrWhiteSpace(it.Description) ? $"Sản phẩm #{it.CounterProductId}" : it.Description,
+                    Unit = "Cái",
+                    Quantity = it.Quantity,
+                    UnitPrice = it.UnitPrice
+                }).ToList()
+            };
+        }).ToList();
+    }
 }
