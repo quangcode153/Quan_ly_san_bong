@@ -695,8 +695,10 @@ public partial class MainForm : Form
 
         if (_cboGlobalBranchSelector != null)
         {
-            // Trang Tổng quan & Thống kê đã có bộ lọc "Phạm vi thống kê" riêng, ẩn dropdown trên header để tránh trùng lặp
-            _cboGlobalBranchSelector.Visible = IsSuperAdminRole(UserSession.Role) && btn != _btnNavDashboard;
+            // Trang Tổng quan & Thống kê đã có bộ lọc "Phạm vi thống kê" riêng; khách hàng chỉ cần chọn chi nhánh ở trang Đặt sân trực tuyến
+            _cboGlobalBranchSelector.Visible =
+                (IsSuperAdminRole(UserSession.Role) && btn != _btnNavDashboard) ||
+                (IsCustomerRole(UserSession.Role) && btn == _btnNavSchedule);
         }
     }
 
@@ -744,12 +746,12 @@ public partial class MainForm : Form
 
     private async Task LoadGlobalBranchesAsync()
     {
-        if (_cboGlobalBranchSelector == null || !IsSuperAdminRole(UserSession.Role))
+        if (_cboGlobalBranchSelector == null || (!IsSuperAdminRole(UserSession.Role) && !IsCustomerRole(UserSession.Role)))
             return;
 
         try
         {
-            var branches = await BranchAdminApiService.GetBranchesAsync();
+            var branches = await CourtScheduleApiService.GetBranchesAsync();
             if (IsDisposed || Disposing || branches == null || branches.Count == 0)
                 return;
 
@@ -854,7 +856,9 @@ public partial class MainForm : Form
 
         if (_cboGlobalBranchSelector != null)
         {
-            _cboGlobalBranchSelector.Visible = isSuperAdmin && _currentNavigationIndex != 0;
+            _cboGlobalBranchSelector.Visible =
+                (isSuperAdmin && _currentNavigationIndex != 0) ||
+                (isCustomer && _currentNavigationIndex == 1);
         }
 
         if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;

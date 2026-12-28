@@ -460,6 +460,10 @@ public class BranchManagementService : IBranchManagementService
         {
             query = query.Where(b => b.Id == callerBranchId.Value);
         }
+        else if (string.Equals(callerRole, "CUSTOMER", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(b => b.Status == BranchStatus.Active);
+        }
 
         var branches = await query.OrderBy(b => b.Id).ToListAsync(cancellationToken);
         var courtCounts = await _context.Courts
