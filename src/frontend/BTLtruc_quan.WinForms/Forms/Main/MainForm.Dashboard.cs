@@ -35,10 +35,13 @@ public partial class MainForm : Form
     private ComboBox _cboDashBranchFilter = null!;
     private SearchTextBox _txtDashBranchSearch = null!;
     private ComboBox _cboDashDays = null!;
+    private ModernButton _btnExportRevenueReport = null!;
+    private Label _lblChartTitle = null!;
     private RevenueComboChartControl _comboChart = null!;
     private DashboardOverviewDto? _dashboardOverview;
     private List<DashboardBranchItemDto> _allBranchesForDash = new();
     private bool _isPopulatingDashBranches = false;
+    private bool _isPopulatingDashPeriods = false;
 
     private void BuildDashboardPage(float factor)
     {
@@ -120,15 +123,35 @@ public partial class MainForm : Form
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", 9f),
-            Width = DpiHelper.Scale(110, factor),
+            Width = DpiHelper.Scale(148, factor),
             Margin = new Padding(0, DpiHelper.Scale(2, factor), 0, 0)
         };
         _cboDashDays.Items.AddRange(new object[] { "7 ngày", "14 ngày", "30 ngày" });
         _cboDashDays.SelectedIndex = 0;
-        _cboDashDays.SelectedIndexChanged += async (s, e) => await LoadDashboardOverviewAsync();
+        _cboDashDays.SelectedIndexChanged += async (s, e) =>
+        {
+            if (!_isPopulatingDashPeriods)
+                await LoadDashboardOverviewAsync();
+        };
+
+        _btnExportRevenueReport = new ModernButton
+        {
+            Text = "Xuất báo cáo",
+            IconChar = IconChar.FileInvoice,
+            BackgroundColor = ColorTranslator.FromHtml("#2563EB"),
+            HoverColor = ColorTranslator.FromHtml("#1D4ED8"),
+            ForeColor = Color.White,
+            IconColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
+            Size = new Size(DpiHelper.Scale(136, factor), DpiHelper.Scale(32, factor)),
+            Dock = DockStyle.Right,
+            Visible = false
+        };
+        _btnExportRevenueReport.Click += (s, e) => OpenRevenueReportDialog();
 
         dashFilterFlow.Controls.AddRange(new Control[] { _lblDashScope, _cboDashBranchFilter, _txtDashBranchSearch, lblDays, _cboDashDays });
         _pnlDashFilterBar.Controls.Add(dashFilterFlow);
+        _pnlDashFilterBar.Controls.Add(_btnExportRevenueReport);
 
         var spacerAfterFilter = new Panel { Dock = DockStyle.Top, Height = DpiHelper.Scale(12, factor), BackColor = Color.Transparent };
 
@@ -412,7 +435,7 @@ public partial class MainForm : Form
             e.Graphics.DrawRectangle(borderPen, 0, 0, chartCard.Width - 1, chartCard.Height - 1);
         };
 
-        var lblChartTitle = new Label
+        _lblChartTitle = new Label
         {
             Text = "📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NGÀY",
             ForeColor = UITheme.TextSecondary,
@@ -426,7 +449,7 @@ public partial class MainForm : Form
             Dock = DockStyle.Fill
         };
         chartCard.Controls.Add(_comboChart);
-        chartCard.Controls.Add(lblChartTitle);
+        chartCard.Controls.Add(_lblChartTitle);
 
         // Ghép các khối vào Dashboard Panel (Dock=Top xếp theo thứ tự Add ngược từ dưới lên)
         _pnlDashboardView.Controls.Add(summaryCard);
@@ -447,7 +470,33 @@ public partial class MainForm : Form
             _cboDashBranchFilter.Enabled = isSuperAdmin;
         }
         if (_txtDashBranchSearch != null) _txtDashBranchSearch.Visible = isSuperAdmin;
+        if (_btnExportRevenueReport != null) _btnExportRevenueReport.Visible = isSuperAdmin;
+
+        if (_cboDashDays != null)
+        {
+            _isPopulatingDashPeriods = true;
+            int prevIdx = Math.Max(0, _cboDashDays.SelectedIndex);
+            _cboDashDays.Items.Clear();
+            _cboDashDays.Items.AddRange(isSuperAdmin
+                ? new object[] { "7 ngày", "14 ngày", "30 ngày", "Theo quý (Q1-Q4)", "Theo năm (12 tháng)" }
+                : new object[] { "7 ngày", "14 ngày", "30 ngày" });
+            _cboDashDays.SelectedIndex = Math.Min(prevIdx, _cboDashDays.Items.Count - 1);
+            _isPopulatingDashPeriods = false;
+        }
         RefreshDashboardMetrics();
+    }
+
+    private void OpenRevenueReportDialog()
+    {
+        int? selectedBranchId = null;
+        if (IsSuperAdminRole(UserSession.Role) && _cboDashBranchFilter != null && _cboDashBranchFilter.SelectedIndex > 0)
+        {
+            string selectedText = _cboDashBranchFilter.SelectedItem?.ToString() ?? "";
+            selectedBranchId = _allBranchesForDash.FirstOrDefault(b => selectedText.StartsWith($"[{b.BranchId}]"))?.BranchId;
+        }
+
+        using var dlg = new RevenueReportDialog(_allBranchesForDash, selectedBranchId);
+        dlg.ShowDialog(this);
     }
 
     private async Task LoadDashboardOverviewAsync()
@@ -468,8 +517,14 @@ public partial class MainForm : Form
                 if (matched != null) reqBranchId = matched.BranchId;
             }
 
-            int days = _cboDashDays?.SelectedIndex switch { 1 => 14, 2 => 30, _ => 7 };
-            var overview = await PosApiService.GetDashboardOverviewAsync(reqBranchId, days);
+            int selIdx = _cboDashDays?.SelectedIndex ?? 0;
+            int days = selIdx switch { 1 => 14, 2 => 30, _ => 7 };
+            string groupBy = (isSuperAdmin && selIdx == 3) ? "quarter"
+                           : (isSuperAdmin && selIdx == 4) ? "month"
+                           : "day";
+            int? targetYear = groupBy == "day" ? null : DateTime.Today.Year;
+
+            var overview = await PosApiService.GetDashboardOverviewAsync(reqBranchId, days, groupBy, targetYear);
             if (IsDisposed || Disposing) return;
 
             _dashboardOverview = overview;
@@ -560,6 +615,16 @@ public partial class MainForm : Form
             _cardRevenue.Value = $"{overview.TotalRevenue:N0} đ";
             _cardRevenue.TrendText = overview.ScopeLabel;
             _cardRevenue.Icon = IconChar.Coins;
+        }
+
+        if (_lblChartTitle != null)
+        {
+            _lblChartTitle.Text = overview.GroupBy switch
+            {
+                "quarter" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO QUÝ (NĂM {overview.Year})",
+                "month" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NĂM {overview.Year} (12 THÁNG)",
+                _ => "📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NGÀY"
+            };
         }
 
         _comboChart?.SetData(overview.DailyTrend);

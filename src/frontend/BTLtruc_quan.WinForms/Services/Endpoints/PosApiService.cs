@@ -114,14 +114,50 @@ public class PosApiService : BaseApiClient
     }
 
     /// <summary>
-    /// Lấy tổng quan Dashboard toàn chuỗi hoặc theo 1 chi nhánh kèm dữ liệu biểu đồ cột - đường
+    /// Lấy tổng quan Dashboard toàn chuỗi hoặc theo 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / quý / năm)
     /// </summary>
-    public static async Task<DashboardOverviewDto> GetDashboardOverviewAsync(int? branchId = null, int days = 7, CancellationToken cancellationToken = default)
+    public static async Task<DashboardOverviewDto> GetDashboardOverviewAsync(
+        int? branchId = null,
+        int days = 7,
+        string groupBy = "day",
+        int? year = null,
+        CancellationToken cancellationToken = default)
     {
-        string url = $"pos/analytics/dashboard-overview?days={days}";
+        string url = $"pos/analytics/dashboard-overview?days={days}&groupBy={Uri.EscapeDataString(groupBy)}";
         if (branchId.HasValue && branchId.Value > 0)
             url += $"&branchId={branchId.Value}";
+        if (year.HasValue && year.Value >= 2000)
+            url += $"&year={year.Value}";
         return await GetAsync<DashboardOverviewDto>(url, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lấy dữ liệu báo cáo doanh thu hành chính theo tuần / tháng / quý / năm
+    /// </summary>
+    public static async Task<RevenueReportDto> GetRevenueReportAsync(
+        int? branchId,
+        string periodType,
+        int year,
+        int? quarter = null,
+        int? month = null,
+        string? preparedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>
+        {
+            $"periodType={Uri.EscapeDataString(periodType)}",
+            $"year={year}"
+        };
+        if (branchId.HasValue && branchId.Value > 0)
+            query.Add($"branchId={branchId.Value}");
+        if (quarter.HasValue && quarter.Value >= 1 && quarter.Value <= 4)
+            query.Add($"quarter={quarter.Value}");
+        if (month.HasValue && month.Value >= 1 && month.Value <= 12)
+            query.Add($"month={month.Value}");
+        if (!string.IsNullOrWhiteSpace(preparedBy))
+            query.Add($"preparedBy={Uri.EscapeDataString(preparedBy)}");
+
+        return await GetAsync<RevenueReportDto>($"pos/analytics/revenue-report?{string.Join("&", query)}", cancellationToken);
     }
 
     public static async Task<bool> ToggleCounterProductActiveAsync(int productId, CancellationToken cancellationToken = default)

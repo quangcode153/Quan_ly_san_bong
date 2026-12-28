@@ -335,19 +335,44 @@ public class PosController : ControllerBase
     }
 
     /// <summary>
-    /// Tổng quan Dashboard toàn bộ các chi nhánh hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường
+    /// Tổng quan Dashboard toàn bộ các chi nhánh hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / quý / năm)
     /// </summary>
     [HttpGet("analytics/dashboard-overview")]
     [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
     public async Task<ActionResult<ApiResponse<DashboardOverviewDto>>> GetDashboardOverview(
         [FromQuery] int? branchId,
         [FromQuery] int days = 7,
+        [FromQuery] string groupBy = "day",
+        [FromQuery] int? year = null,
         CancellationToken cancellationToken = default)
     {
         var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "STAFF";
         int? callerBranchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
-        var overview = await _posService.GetDashboardOverviewAsync(role, callerBranchId, branchId, days, cancellationToken);
+        var overview = await _posService.GetDashboardOverviewAsync(role, callerBranchId, branchId, days, groupBy, year, cancellationToken);
         return Ok(ApiResponse<DashboardOverviewDto>.Ok(overview));
+    }
+
+    /// <summary>
+    /// Dữ liệu báo cáo doanh thu hành chính theo tuần / tháng / quý / năm (Admin hoặc Quản lý chi nhánh)
+    /// </summary>
+    [HttpGet("analytics/revenue-report")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER")]
+    public async Task<ActionResult<ApiResponse<RevenueReportDto>>> GetRevenueReport(
+        [FromQuery] int? branchId,
+        [FromQuery] string periodType = "month",
+        [FromQuery] int? year = null,
+        [FromQuery] int? quarter = null,
+        [FromQuery] int? month = null,
+        [FromQuery] string? preparedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "BRANCH_MANAGER";
+        int? callerBranchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
+        var performer = !string.IsNullOrWhiteSpace(preparedBy)
+            ? preparedBy
+            : (User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "Quản trị viên Hệ thống");
+        var report = await _posService.GetRevenueReportAsync(role, callerBranchId, branchId, periodType, year, quarter, month, performer, cancellationToken);
+        return Ok(ApiResponse<RevenueReportDto>.Ok(report));
     }
 }
 

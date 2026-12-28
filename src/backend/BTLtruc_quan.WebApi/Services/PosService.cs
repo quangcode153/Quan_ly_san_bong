@@ -986,7 +986,7 @@ public class PosService : IPosService
         };
     }
 
-    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, CancellationToken cancellationToken = default)
+    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, string groupBy = "day", int? year = null, CancellationToken cancellationToken = default)
     {
         bool isAdmin = string.Equals(callerRole, "ADMIN", StringComparison.OrdinalIgnoreCase);
         bool isStaff = string.Equals(callerRole, "STAFF", StringComparison.OrdinalIgnoreCase);
@@ -994,10 +994,33 @@ public class PosService : IPosService
             ? (requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null)
             : (callerBranchId ?? 1);
 
+        var normalizedGroup = (groupBy ?? "day").Trim().ToLowerInvariant();
+        if (normalizedGroup is not ("day" or "quarter" or "month"))
+            normalizedGroup = "day";
+
+        // Staff chỉ xem biểu đồ theo ngày
+        if (isStaff && normalizedGroup != "day")
+            normalizedGroup = "day";
+
         int safeDays = days is 7 or 14 or 30 ? days : 7;
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var startDate = today.AddDays(-(safeDays - 1));
-        var startUtc = startDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        int targetYear = year.HasValue && year.Value >= 2000 && year.Value <= 2100 ? year.Value : today.Year;
+
+        DateOnly startDate;
+        DateOnly endDate;
+        if (normalizedGroup is "quarter" or "month")
+        {
+            startDate = new DateOnly(targetYear, 1, 1);
+            endDate = new DateOnly(targetYear, 12, 31);
+        }
+        else
+        {
+            startDate = today.AddDays(-(safeDays - 1));
+            endDate = today;
+        }
+
+        var startUtc = startDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+        var endUtcExclusive = endDate.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
 
         var branchesQuery = _context.Branches.Where(b => b.DeletedAt == null);
         if (effectiveBranchId.HasValue)
@@ -1015,13 +1038,13 @@ public class PosService : IPosService
 
         var bookings = await _context.Bookings
             .Include(b => b.Slots)
-            .Where(b => branchIds.Contains(b.BranchId) && b.PlayDate >= startDate && b.PlayDate <= today)
+            .Where(b => branchIds.Contains(b.BranchId) && b.PlayDate >= startDate && b.PlayDate <= (endDate > today ? endDate : today))
             .ToListAsync(cancellationToken);
 
         var invoices = isStaff
             ? new List<Invoice>()
             : await _context.Invoices
-                .Where(i => branchIds.Contains(i.BranchId) && i.IssuedAt >= startUtc)
+                .Where(i => branchIds.Contains(i.BranchId) && i.IssuedAt >= startUtc && i.IssuedAt < endUtcExclusive)
                 .ToListAsync(cancellationToken);
 
         var branchItems = new List<DashboardBranchItemDto>();
@@ -1065,29 +1088,86 @@ public class PosService : IPosService
         });
 
         var dailyTrend = new List<DashboardTrendPointDto>();
-        for (int i = 0; i < safeDays; i++)
+        if (normalizedGroup == "quarter")
         {
-            var d = startDate.AddDays(i);
-            var dayBookings = bookings.Where(b => b.PlayDate == d && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
-            int daySlots = dayBookings.Sum(b => Math.Max(1, b.Slots.Count));
-            double dayOcc = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, daySlots * 100.0 / totalSlotsPerDay), 1) : 0;
-
-            decimal dayRev = 0m;
-            if (!isStaff)
+            for (int q = 1; q <= 4; q++)
             {
-                var dStart = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-                var dEnd = dStart.AddDays(1);
-                var dayInv = invoices.Where(inv => inv.IssuedAt >= dStart && inv.IssuedAt < dEnd).ToList();
-                dayRev = dayInv.Sum(inv => inv.TotalAmount);
+                int qStartMonth = (q - 1) * 3 + 1;
+                var qStart = new DateOnly(targetYear, qStartMonth, 1);
+                var qEnd = qStart.AddMonths(3).AddDays(-1);
+                var qStartUtc = qStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+                var qEndUtc = qEnd.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+
+                var qBookings = bookings.Where(b => b.PlayDate >= qStart && b.PlayDate <= qEnd && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+                int qSlots = qBookings.Sum(b => Math.Max(1, b.Slots.Count));
+                DateOnly capEnd = qEnd < today ? qEnd : today;
+                int elapsedDays = capEnd >= qStart ? (capEnd.DayNumber - qStart.DayNumber + 1) : 0;
+                double qOcc = (elapsedDays > 0 && totalSlotsPerDay > 0)
+                    ? Math.Round(Math.Min(100.0, qSlots * 100.0 / (totalSlotsPerDay * elapsedDays)), 1)
+                    : 0;
+
+                decimal qRev = invoices.Where(inv => inv.IssuedAt >= qStartUtc && inv.IssuedAt < qEndUtc).Sum(inv => inv.TotalAmount);
+                dailyTrend.Add(new DashboardTrendPointDto
+                {
+                    Label = $"Quý {q}",
+                    Revenue = qRev,
+                    BookingCount = qBookings.Count,
+                    OccupancyPercent = qOcc
+                });
             }
-
-            dailyTrend.Add(new DashboardTrendPointDto
+        }
+        else if (normalizedGroup == "month")
+        {
+            for (int m = 1; m <= 12; m++)
             {
-                Label = d.ToString("dd/MM"),
-                Revenue = dayRev,
-                BookingCount = dayBookings.Count,
-                OccupancyPercent = dayOcc
-            });
+                var mStart = new DateOnly(targetYear, m, 1);
+                var mEnd = mStart.AddMonths(1).AddDays(-1);
+                var mStartUtc = mStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+                var mEndUtc = mEnd.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+
+                var mBookings = bookings.Where(b => b.PlayDate >= mStart && b.PlayDate <= mEnd && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+                int mSlots = mBookings.Sum(b => Math.Max(1, b.Slots.Count));
+                DateOnly capEnd = mEnd < today ? mEnd : today;
+                int elapsedDays = capEnd >= mStart ? (capEnd.DayNumber - mStart.DayNumber + 1) : 0;
+                double mOcc = (elapsedDays > 0 && totalSlotsPerDay > 0)
+                    ? Math.Round(Math.Min(100.0, mSlots * 100.0 / (totalSlotsPerDay * elapsedDays)), 1)
+                    : 0;
+
+                decimal mRev = invoices.Where(inv => inv.IssuedAt >= mStartUtc && inv.IssuedAt < mEndUtc).Sum(inv => inv.TotalAmount);
+                dailyTrend.Add(new DashboardTrendPointDto
+                {
+                    Label = $"T{m}",
+                    Revenue = mRev,
+                    BookingCount = mBookings.Count,
+                    OccupancyPercent = mOcc
+                });
+            }
+        }
+        else
+        {
+            for (int i = 0; i < safeDays; i++)
+            {
+                var d = startDate.AddDays(i);
+                var dayBookings = bookings.Where(b => b.PlayDate == d && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+                int daySlots = dayBookings.Sum(b => Math.Max(1, b.Slots.Count));
+                double dayOcc = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, daySlots * 100.0 / totalSlotsPerDay), 1) : 0;
+
+                decimal dayRev = 0m;
+                if (!isStaff)
+                {
+                    var dStart = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+                    var dEnd = dStart.AddDays(1);
+                    dayRev = invoices.Where(inv => inv.IssuedAt >= dStart && inv.IssuedAt < dEnd).Sum(inv => inv.TotalAmount);
+                }
+
+                dailyTrend.Add(new DashboardTrendPointDto
+                {
+                    Label = d.ToString("dd/MM"),
+                    Revenue = dayRev,
+                    BookingCount = dayBookings.Count,
+                    OccupancyPercent = dayOcc
+                });
+            }
         }
 
         int todayOccupied = bookings
@@ -1109,7 +1189,211 @@ public class PosService : IPosService
             TotalSlots = totalSlotsPerDay,
             OccupancyPercent = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, todayOccupied * 100.0 / totalSlotsPerDay), 1) : 0,
             Branches = branchItems,
-            DailyTrend = dailyTrend
+            DailyTrend = dailyTrend,
+            GroupBy = normalizedGroup,
+            Year = targetYear
+        };
+    }
+
+    public async Task<RevenueReportDto> GetRevenueReportAsync(
+        string callerRole,
+        int? callerBranchId,
+        int? requestedBranchId,
+        string periodType = "month",
+        int? year = null,
+        int? quarter = null,
+        int? month = null,
+        string? preparedByName = null,
+        CancellationToken cancellationToken = default)
+    {
+        bool isAdmin = string.Equals(callerRole, "ADMIN", StringComparison.OrdinalIgnoreCase);
+        long? effectiveBranchId = isAdmin
+            ? (requestedBranchId.HasValue && requestedBranchId.Value > 0 ? requestedBranchId.Value : null)
+            : (callerBranchId ?? 1);
+
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var today = DateOnly.FromDateTime(nowVn.Date);
+        int targetYear = year.HasValue && year.Value >= 2000 && year.Value <= 2100 ? year.Value : today.Year;
+        string pt = (periodType ?? "month").Trim().ToLowerInvariant();
+        if (pt is not ("week" or "month" or "quarter" or "year")) pt = "month";
+
+        DateOnly startDate;
+        DateOnly endDate;
+        string periodTitle;
+        string reportSuffix;
+
+        switch (pt)
+        {
+            case "week":
+                int monOffset = ((int)today.DayOfWeek + 6) % 7;
+                startDate = today.AddDays(-monOffset);
+                endDate = startDate.AddDays(6);
+                int isoWeek = System.Globalization.ISOWeek.GetWeekOfYear(startDate.ToDateTime(TimeOnly.MinValue));
+                periodTitle = $"BÁO CÁO DOANH THU TUẦN {isoWeek} NĂM {startDate.Year}";
+                reportSuffix = $"T{isoWeek}";
+                break;
+            case "quarter":
+                int targetQ = quarter.HasValue && quarter.Value >= 1 && quarter.Value <= 4
+                    ? quarter.Value
+                    : ((today.Month - 1) / 3) + 1;
+                int qStartM = (targetQ - 1) * 3 + 1;
+                startDate = new DateOnly(targetYear, qStartM, 1);
+                endDate = startDate.AddMonths(3).AddDays(-1);
+                periodTitle = $"BÁO CÁO DOANH THU QUÝ {targetQ} NĂM {targetYear}";
+                reportSuffix = $"Q{targetQ}";
+                break;
+            case "year":
+                startDate = new DateOnly(targetYear, 1, 1);
+                endDate = new DateOnly(targetYear, 12, 31);
+                periodTitle = $"BÁO CÁO DOANH THU NĂM {targetYear}";
+                reportSuffix = $"N{targetYear}";
+                break;
+            default:
+                int targetM = month.HasValue && month.Value >= 1 && month.Value <= 12 ? month.Value : today.Month;
+                startDate = new DateOnly(targetYear, targetM, 1);
+                endDate = startDate.AddMonths(1).AddDays(-1);
+                periodTitle = $"BÁO CÁO DOANH THU THÁNG {targetM:00} NĂM {targetYear}";
+                reportSuffix = $"M{targetM:00}";
+                break;
+        }
+
+        var startUtc = DateTime.SpecifyKind(startDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified).AddHours(-7);
+        var endUtcExclusive = DateTime.SpecifyKind(endDate.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified).AddHours(-7);
+
+        var branchesQuery = _context.Branches.AsNoTracking().Where(b => b.DeletedAt == null);
+        if (effectiveBranchId.HasValue)
+            branchesQuery = branchesQuery.Where(b => b.Id == effectiveBranchId.Value);
+        var branches = await branchesQuery.OrderBy(b => b.Id).ToListAsync(cancellationToken);
+        var branchIds = branches.Select(b => b.Id).ToList();
+
+        var invoices = await _context.Invoices
+            .AsNoTracking()
+            .Include(i => i.Items)
+            .Where(i => branchIds.Contains(i.BranchId) && i.IssuedAt >= startUtc && i.IssuedAt < endUtcExclusive)
+            .ToListAsync(cancellationToken);
+
+        var productCodes = await _context.CounterProducts
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(p => branchIds.Contains(p.BranchId))
+            .ToDictionaryAsync(p => p.Id, p => p.Code, cancellationToken);
+
+        var branchRows = new List<RevenueReportBranchRowDto>();
+        var items = new List<RevenueReportItemDto>();
+
+        foreach (var br in branches)
+        {
+            var brInv = invoices.Where(i => i.BranchId == br.Id).ToList();
+            decimal courtFee = brInv.Sum(i => i.CourtFee);
+            decimal suppAmt = brInv.Sum(i => i.SupplementAmount);
+            decimal discount = brInv.Sum(i => i.DiscountAmount);
+            decimal net = brInv.Sum(i => i.TotalAmount);
+            decimal gross = courtFee + suppAmt;
+            if (gross == 0m && net > 0m) gross = net + discount;
+            if (gross < net + discount) gross = net + discount;
+
+            branchRows.Add(new RevenueReportBranchRowDto
+            {
+                BranchId = (int)br.Id,
+                BranchName = br.Name,
+                InvoiceCount = brInv.Count,
+                CourtFee = courtFee,
+                SupplementAmount = suppAmt,
+                GrossAmount = gross,
+                DiscountAmount = discount,
+                NetAmount = net
+            });
+
+            // Hạng mục doanh thu tiền sân theo chi nhánh
+            int courtInvCount = brInv.Count(i => i.CourtFee > 0);
+            if (courtInvCount > 0 && courtFee > 0)
+            {
+                decimal courtDisc = Math.Min(courtFee, discount);
+                string shortBr = br.Name
+                    .Replace("SportChain - Chi nhánh ", "")
+                    .Replace("Cụm Sân Thể Thao ", "");
+                items.Add(new RevenueReportItemDto
+                {
+                    Code = $"SAN-CN{br.Id}",
+                    Name = $"Thuê sân thể thao - {shortBr}",
+                    Description = $"Tổng hợp {courtInvCount} hóa đơn ca sân trong kỳ",
+                    Quantity = courtInvCount,
+                    UnitPrice = Math.Round(courtFee / courtInvCount, 0),
+                    GrossAmount = courtFee,
+                    DiscountPercent = courtFee > 0 ? Math.Round(courtDisc * 100m / courtFee, 1) : 0m,
+                    DiscountAmount = courtDisc,
+                    NetAmount = courtFee - courtDisc
+                });
+            }
+        }
+
+        // Hạng mục sản phẩm / dịch vụ bán tại quầy & gộp bill từ invoice_items (gom theo Mã hàng + Tên trên toàn phạm vi)
+        var suppItems = invoices
+            .SelectMany(i => i.Items)
+            .Where(it => it.Amount > 0 && (it.ItemType == InvoiceItemType.Service || it.ItemType == InvoiceItemType.Supplement))
+            .GroupBy(it => new
+            {
+                Code = it.CounterProductId.HasValue && productCodes.TryGetValue(it.CounterProductId.Value, out var c) ? c : string.Empty,
+                Name = string.IsNullOrWhiteSpace(it.Description) ? "Dịch vụ / Sản phẩm quầy" : it.Description.Trim()
+            })
+            .Select(g => new
+            {
+                g.Key.Code,
+                g.Key.Name,
+                Qty = g.Sum(x => x.Quantity),
+                Gross = g.Sum(x => x.Amount)
+            })
+            .OrderByDescending(x => x.Gross)
+            .ToList();
+
+        int dvSeq = 1;
+        foreach (var sp in suppItems)
+        {
+            string code = !string.IsNullOrWhiteSpace(sp.Code)
+                ? sp.Code
+                : $"DV-{dvSeq++:000}";
+            items.Add(new RevenueReportItemDto
+            {
+                Code = code,
+                Name = sp.Name,
+                Description = "Sản phẩm / dịch vụ quầy & gộp hóa đơn sân",
+                Quantity = sp.Qty,
+                UnitPrice = sp.Qty > 0 ? Math.Round(sp.Gross / sp.Qty, 0) : 0m,
+                GrossAmount = sp.Gross,
+                DiscountPercent = 0m,
+                DiscountAmount = 0m,
+                NetAmount = sp.Gross
+            });
+        }
+
+        decimal totalRevenue = invoices.Sum(i => i.TotalAmount);
+        decimal totalDiscount = invoices.Sum(i => i.DiscountAmount);
+        decimal cashTotal = invoices
+            .Where(i => i.PaymentMethod == PaymentMethod.Cash)
+            .Sum(i => i.TotalAmount);
+        decimal transferTotal = Math.Max(0m, totalRevenue - cashTotal);
+
+        return new RevenueReportDto
+        {
+            ReportNumber = $"BC-SC/{nowVn:yyyyMMdd}-{reportSuffix}",
+            PeriodType = pt,
+            PeriodTitle = periodTitle,
+            PeriodRangeLabel = $"Từ ngày {startDate:dd/MM/yyyy} đến ngày {endDate:dd/MM/yyyy}",
+            ScopeLabel = effectiveBranchId.HasValue
+                ? (branches.FirstOrDefault()?.Name ?? $"Chi nhánh #{effectiveBranchId}")
+                : $"Toàn hệ thống ({branches.Count} chi nhánh)",
+            PreparedByName = string.IsNullOrWhiteSpace(preparedByName) ? "Quản trị viên Hệ thống" : preparedByName.Trim(),
+            PreparedDate = nowVn,
+            TotalInvoices = invoices.Count,
+            GrossTotal = branchRows.Sum(r => r.GrossAmount),
+            TotalDiscount = totalDiscount,
+            TotalRevenue = totalRevenue,
+            CourtFeeTotal = invoices.Sum(i => i.CourtFee),
+            SupplementTotal = invoices.Sum(i => i.SupplementAmount),
+            CashTotal = cashTotal,
+            TransferTotal = transferTotal,
+            BranchRows = branchRows,
+            Items = items
         };
     }
 
