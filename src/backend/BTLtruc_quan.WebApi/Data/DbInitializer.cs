@@ -15,6 +15,17 @@ public static class DbInitializer
 {
     public static async Task SeedAsync(AppDbContext context)
     {
+        if (context.Database.IsRelational())
+        {
+            await context.Database.ExecuteSqlRawAsync(@"
+                IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_invoices_booking_id' AND object_id = OBJECT_ID('dbo.invoices') AND has_filter = 0)
+                BEGIN
+                    DROP INDEX [ix_invoices_booking_id] ON [dbo].[invoices];
+                    CREATE UNIQUE NONCLUSTERED INDEX [ix_invoices_booking_id] ON [dbo].[invoices] ([booking_id]) WHERE [booking_id] IS NOT NULL;
+                END
+            ");
+        }
+
         // 1. Seed 4 Roles chuẩn (QT08: ADMIN, BRANCH_MANAGER, STAFF, CUSTOMER)
         if (!await context.Roles.AnyAsync())
         {
