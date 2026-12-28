@@ -236,7 +236,7 @@ public class PosController : ControllerBase
     /// Chế độ 1: Tính tiền trực tiếp tại quầy (Bán lẻ thực phẩm / dụng cụ, xuất bill riêng)
     /// </summary>
     [HttpPost("counter-sale")]
-    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF,CUSTOMER")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
     public async Task<ActionResult<ApiResponse<PosCheckoutResponseDto>>> ProcessDirectCounterSale(
         [FromBody] CounterDirectSaleRequest request,
         CancellationToken cancellationToken)
@@ -264,7 +264,7 @@ public class PosController : ControllerBase
     /// Chế độ 2: Gộp thực phẩm / dụng cụ vào Bill của đơn đặt sân
     /// </summary>
     [HttpPost("booking-add-products")]
-    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF,CUSTOMER")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
     public async Task<ActionResult<ApiResponse<List<BookingProductItemDto>>>> AttachProductsToBooking(
         [FromBody] AttachProductsToBookingRequest request,
         CancellationToken cancellationToken)
@@ -292,7 +292,7 @@ public class PosController : ControllerBase
     /// Lấy danh sách thực phẩm / dụng cụ đã gộp vào đơn đặt sân
     /// </summary>
     [HttpGet("booking/{id}/products")]
-    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF,CUSTOMER")]
+    [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
     public async Task<ActionResult<ApiResponse<List<BookingProductItemDto>>>> GetBookingProducts(
         int id,
         CancellationToken cancellationToken)
