@@ -114,13 +114,14 @@ public class PosApiService : BaseApiClient
     }
 
     /// <summary>
-    /// Lấy tổng quan Dashboard toàn chuỗi hoặc theo 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / quý / năm)
+    /// Lấy tổng quan Dashboard toàn chuỗi hoặc theo 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / tháng / quý / năm)
     /// </summary>
     public static async Task<DashboardOverviewDto> GetDashboardOverviewAsync(
         int? branchId = null,
         int days = 7,
         string groupBy = "day",
         int? year = null,
+        int? month = null,
         CancellationToken cancellationToken = default)
     {
         string url = $"pos/analytics/dashboard-overview?days={days}&groupBy={Uri.EscapeDataString(groupBy)}";
@@ -128,6 +129,8 @@ public class PosApiService : BaseApiClient
             url += $"&branchId={branchId.Value}";
         if (year.HasValue && year.Value >= 2000)
             url += $"&year={year.Value}";
+        if (month.HasValue && month.Value >= 1 && month.Value <= 12)
+            url += $"&month={month.Value}";
         return await GetAsync<DashboardOverviewDto>(url, cancellationToken);
     }
 

@@ -986,7 +986,7 @@ public class PosService : IPosService
         };
     }
 
-    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, string groupBy = "day", int? year = null, CancellationToken cancellationToken = default)
+    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(string callerRole, int? callerBranchId, int? requestedBranchId, int days = 7, string groupBy = "day", int? year = null, int? month = null, CancellationToken cancellationToken = default)
     {
         bool isAdmin = string.Equals(callerRole, "ADMIN", StringComparison.OrdinalIgnoreCase);
         bool isStaff = string.Equals(callerRole, "STAFF", StringComparison.OrdinalIgnoreCase);
@@ -995,28 +995,47 @@ public class PosService : IPosService
             : (callerBranchId ?? 1);
 
         var normalizedGroup = (groupBy ?? "day").Trim().ToLowerInvariant();
-        if (normalizedGroup is not ("day" or "quarter" or "month"))
+        if (normalizedGroup is not ("day" or "daily_in_month" or "quarter" or "month" or "year"))
             normalizedGroup = "day";
 
-        // Staff chỉ xem biểu đồ theo ngày
+        // Staff chỉ xem biểu đồ theo ngày gần nhất
         if (isStaff && normalizedGroup != "day")
             normalizedGroup = "day";
 
         int safeDays = days is 7 or 14 or 30 ? days : 7;
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         int targetYear = year.HasValue && year.Value >= 2000 && year.Value <= 2100 ? year.Value : today.Year;
+        int targetMonth = month.HasValue && month.Value >= 1 && month.Value <= 12 ? month.Value : today.Month;
 
         DateOnly startDate;
         DateOnly endDate;
-        if (normalizedGroup is "quarter" or "month")
+        string periodLabel;
+        int startYearForMulti = Math.Max(2000, targetYear - 4);
+        int endYearForMulti = targetYear;
+
+        if (normalizedGroup == "daily_in_month")
+        {
+            startDate = new DateOnly(targetYear, targetMonth, 1);
+            endDate = startDate.AddMonths(1).AddDays(-1);
+            periodLabel = $"Tháng {targetMonth:00}/{targetYear}";
+        }
+        else if (normalizedGroup is "quarter" or "month")
         {
             startDate = new DateOnly(targetYear, 1, 1);
             endDate = new DateOnly(targetYear, 12, 31);
+            periodLabel = $"Năm {targetYear}";
+        }
+        else if (normalizedGroup == "year")
+        {
+            startDate = new DateOnly(startYearForMulti, 1, 1);
+            endDate = new DateOnly(endYearForMulti, 12, 31);
+            periodLabel = $"{startYearForMulti} - {endYearForMulti}";
         }
         else
         {
             startDate = today.AddDays(-(safeDays - 1));
             endDate = today;
+            periodLabel = $"{safeDays} ngày gần nhất";
         }
 
         var startUtc = startDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
@@ -1036,9 +1055,12 @@ public class PosService : IPosService
             .Where(ts => ts.IsActive && branchIds.Contains(ts.BranchId))
             .ToListAsync(cancellationToken);
 
+        // Đảm bảo vẫn lấy đơn hôm nay cho KPI kể cả khi xem tháng/năm quá khứ
+        var bookingQueryStart = startDate < today ? startDate : today;
+        var bookingQueryEnd = endDate > today ? endDate : today;
         var bookings = await _context.Bookings
             .Include(b => b.Slots)
-            .Where(b => branchIds.Contains(b.BranchId) && b.PlayDate >= startDate && b.PlayDate <= (endDate > today ? endDate : today))
+            .Where(b => branchIds.Contains(b.BranchId) && b.PlayDate >= bookingQueryStart && b.PlayDate <= bookingQueryEnd)
             .ToListAsync(cancellationToken);
 
         var invoices = isStaff
@@ -1088,7 +1110,61 @@ public class PosService : IPosService
         });
 
         var dailyTrend = new List<DashboardTrendPointDto>();
-        if (normalizedGroup == "quarter")
+        if (normalizedGroup == "daily_in_month")
+        {
+            int daysInMonth = DateTime.DaysInMonth(targetYear, targetMonth);
+            for (int dayNum = 1; dayNum <= daysInMonth; dayNum++)
+            {
+                var d = new DateOnly(targetYear, targetMonth, dayNum);
+                var dayBookings = bookings.Where(b => b.PlayDate == d && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+                int daySlots = dayBookings.Sum(b => Math.Max(1, b.Slots.Count));
+                double dayOcc = totalSlotsPerDay > 0 ? Math.Round(Math.Min(100.0, daySlots * 100.0 / totalSlotsPerDay), 1) : 0;
+
+                decimal dayRev = 0m;
+                if (!isStaff)
+                {
+                    var dStart = d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+                    var dEnd = dStart.AddDays(1);
+                    dayRev = invoices.Where(inv => inv.IssuedAt >= dStart && inv.IssuedAt < dEnd).Sum(inv => inv.TotalAmount);
+                }
+
+                dailyTrend.Add(new DashboardTrendPointDto
+                {
+                    Label = d.ToString("dd"),
+                    Revenue = dayRev,
+                    BookingCount = dayBookings.Count,
+                    OccupancyPercent = dayOcc
+                });
+            }
+        }
+        else if (normalizedGroup == "year")
+        {
+            for (int y = startYearForMulti; y <= endYearForMulti; y++)
+            {
+                var yStart = new DateOnly(y, 1, 1);
+                var yEnd = new DateOnly(y, 12, 31);
+                var yStartUtc = yStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+                var yEndUtc = yEnd.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+
+                var yBookings = bookings.Where(b => b.PlayDate >= yStart && b.PlayDate <= yEnd && b.Status != BookingStatus.Cancelled && b.Status != BookingStatus.Expired).ToList();
+                int ySlots = yBookings.Sum(b => Math.Max(1, b.Slots.Count));
+                DateOnly capEnd = yEnd < today ? yEnd : today;
+                int elapsedDays = capEnd >= yStart ? (capEnd.DayNumber - yStart.DayNumber + 1) : 0;
+                double yOcc = (elapsedDays > 0 && totalSlotsPerDay > 0)
+                    ? Math.Round(Math.Min(100.0, ySlots * 100.0 / (totalSlotsPerDay * elapsedDays)), 1)
+                    : 0;
+
+                decimal yRev = invoices.Where(inv => inv.IssuedAt >= yStartUtc && inv.IssuedAt < yEndUtc).Sum(inv => inv.TotalAmount);
+                dailyTrend.Add(new DashboardTrendPointDto
+                {
+                    Label = y.ToString(),
+                    Revenue = yRev,
+                    BookingCount = yBookings.Count,
+                    OccupancyPercent = yOcc
+                });
+            }
+        }
+        else if (normalizedGroup == "quarter")
         {
             for (int q = 1; q <= 4; q++)
             {
@@ -1191,7 +1267,9 @@ public class PosService : IPosService
             Branches = branchItems,
             DailyTrend = dailyTrend,
             GroupBy = normalizedGroup,
-            Year = targetYear
+            Year = targetYear,
+            Month = targetMonth,
+            PeriodLabel = periodLabel
         };
     }
 

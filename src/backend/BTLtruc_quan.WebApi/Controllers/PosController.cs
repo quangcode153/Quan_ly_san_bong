@@ -335,7 +335,7 @@ public class PosController : ControllerBase
     }
 
     /// <summary>
-    /// Tổng quan Dashboard toàn bộ các chi nhánh hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / quý / năm)
+    /// Tổng quan Dashboard toàn bộ các chi nhánh hoặc 1 chi nhánh kèm dữ liệu biểu đồ cột - đường (ngày / tháng / quý / năm)
     /// </summary>
     [HttpGet("analytics/dashboard-overview")]
     [Authorize(Roles = "ADMIN,BRANCH_MANAGER,STAFF")]
@@ -344,11 +344,12 @@ public class PosController : ControllerBase
         [FromQuery] int days = 7,
         [FromQuery] string groupBy = "day",
         [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
         CancellationToken cancellationToken = default)
     {
         var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "STAFF";
         int? callerBranchId = int.TryParse(User.FindFirst("branch_id")?.Value, out int bId) ? bId : null;
-        var overview = await _posService.GetDashboardOverviewAsync(role, callerBranchId, branchId, days, groupBy, year, cancellationToken);
+        var overview = await _posService.GetDashboardOverviewAsync(role, callerBranchId, branchId, days, groupBy, year, month, cancellationToken);
         return Ok(ApiResponse<DashboardOverviewDto>.Ok(overview));
     }
 

@@ -35,6 +35,8 @@ public partial class MainForm : Form
     private ComboBox _cboDashBranchFilter = null!;
     private SearchTextBox _txtDashBranchSearch = null!;
     private ComboBox _cboDashDays = null!;
+    private ComboBox _cboDashMonth = null!;
+    private ComboBox _cboDashYear = null!;
     private ModernButton _btnExportRevenueReport = null!;
     private Label _lblChartTitle = null!;
     private RevenueComboChartControl _comboChart = null!;
@@ -70,12 +72,28 @@ public partial class MainForm : Form
 
         var dashFilterFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Left,
+            Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            AutoSize = true,
-            BackColor = Color.Transparent
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
         };
+
+        void UpdateDashFilterHeight()
+        {
+            int maxBottom = 0;
+            foreach (Control c in dashFilterFlow.Controls)
+            {
+                if (c.Visible && c.Bottom + c.Margin.Bottom > maxBottom)
+                    maxBottom = c.Bottom + c.Margin.Bottom;
+            }
+            int minH = DpiHelper.Scale(52, factor);
+            int desired = Math.Max(minH, maxBottom + _pnlDashFilterBar.Padding.Vertical + DpiHelper.Scale(4, factor));
+            if (_pnlDashFilterBar.Height != desired)
+                _pnlDashFilterBar.Height = desired;
+        }
+        dashFilterFlow.Layout += (s, e) => UpdateDashFilterHeight();
+        dashFilterFlow.SizeChanged += (s, e) => UpdateDashFilterHeight();
 
         _lblDashScope = new Label
         {
@@ -91,8 +109,8 @@ public partial class MainForm : Form
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", 9f),
-            Width = DpiHelper.Scale(250, factor),
-            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(12, factor), 0)
+            Width = DpiHelper.Scale(210, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(10, factor), DpiHelper.Scale(4, factor))
         };
         _cboDashBranchFilter.Items.Add("🌐 Toàn bộ các chi nhánh");
         _cboDashBranchFilter.SelectedIndex = 0;
@@ -105,8 +123,8 @@ public partial class MainForm : Form
         _txtDashBranchSearch = new SearchTextBox
         {
             PlaceholderText = "Tìm tên chi nhánh...",
-            Size = new Size(DpiHelper.Scale(210, factor), DpiHelper.Scale(32, factor)),
-            Margin = new Padding(0, 0, DpiHelper.Scale(12, factor), 0)
+            Size = new Size(DpiHelper.Scale(165, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(10, factor), DpiHelper.Scale(4, factor))
         };
         _txtDashBranchSearch.TextChanged += (s, e) => FilterDashboardBranchListAndSummary();
 
@@ -123,15 +141,57 @@ public partial class MainForm : Form
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", 9f),
-            Width = DpiHelper.Scale(148, factor),
-            Margin = new Padding(0, DpiHelper.Scale(2, factor), 0, 0)
+            Width = DpiHelper.Scale(170, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor))
         };
         _cboDashDays.Items.AddRange(new object[] { "7 ngày", "14 ngày", "30 ngày" });
         _cboDashDays.SelectedIndex = 0;
         _cboDashDays.SelectedIndexChanged += async (s, e) =>
         {
-            if (!_isPopulatingDashPeriods)
+            if (_isPopulatingDashPeriods) return;
+            UpdateDashPeriodSubSelectors();
+            await LoadDashboardOverviewAsync();
+        };
+
+        _cboDashMonth = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 9f),
+            Width = DpiHelper.Scale(86, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor)),
+            Visible = false
+        };
+        for (int m = 1; m <= 12; m++) _cboDashMonth.Items.Add($"Tháng {m:00}");
+        _cboDashMonth.SelectedIndex = Math.Clamp(DateTime.Today.Month - 1, 0, 11);
+        _cboDashMonth.SelectedIndexChanged += async (s, e) =>
+        {
+            if (!_isPopulatingDashPeriods && _cboDashMonth.Visible)
                 await LoadDashboardOverviewAsync();
+        };
+
+        _cboDashYear = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 9f),
+            Width = DpiHelper.Scale(76, factor),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(8, factor), DpiHelper.Scale(4, factor)),
+            Visible = false
+        };
+        int curYear = DateTime.Today.Year;
+        for (int y = 2020; y <= Math.Max(2030, curYear + 1); y++) _cboDashYear.Items.Add(y.ToString());
+        _cboDashYear.SelectedItem = curYear.ToString();
+        _cboDashYear.SelectedIndexChanged += async (s, e) =>
+        {
+            if (!_isPopulatingDashPeriods && _cboDashYear.Visible)
+                await LoadDashboardOverviewAsync();
+        };
+
+        var rightExportHost = new Panel
+        {
+            Dock = DockStyle.Right,
+            Width = DpiHelper.Scale(146, factor),
+            BackColor = Color.Transparent,
+            Padding = new Padding(DpiHelper.Scale(10, factor), 0, 0, 0)
         };
 
         _btnExportRevenueReport = new ModernButton
@@ -144,14 +204,19 @@ public partial class MainForm : Form
             IconColor = Color.White,
             Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
             Size = new Size(DpiHelper.Scale(136, factor), DpiHelper.Scale(32, factor)),
-            Dock = DockStyle.Right,
+            Location = new Point(DpiHelper.Scale(10, factor), 0),
             Visible = false
         };
         _btnExportRevenueReport.Click += (s, e) => OpenRevenueReportDialog();
+        rightExportHost.Controls.Add(_btnExportRevenueReport);
 
-        dashFilterFlow.Controls.AddRange(new Control[] { _lblDashScope, _cboDashBranchFilter, _txtDashBranchSearch, lblDays, _cboDashDays });
+        dashFilterFlow.Controls.AddRange(new Control[]
+        {
+            _lblDashScope, _cboDashBranchFilter, _txtDashBranchSearch,
+            lblDays, _cboDashDays, _cboDashMonth, _cboDashYear
+        });
         _pnlDashFilterBar.Controls.Add(dashFilterFlow);
-        _pnlDashFilterBar.Controls.Add(_btnExportRevenueReport);
+        _pnlDashFilterBar.Controls.Add(rightExportHost);
 
         var spacerAfterFilter = new Panel { Dock = DockStyle.Top, Height = DpiHelper.Scale(12, factor), BackColor = Color.Transparent };
 
@@ -478,12 +543,32 @@ public partial class MainForm : Form
             int prevIdx = Math.Max(0, _cboDashDays.SelectedIndex);
             _cboDashDays.Items.Clear();
             _cboDashDays.Items.AddRange(isSuperAdmin
-                ? new object[] { "7 ngày", "14 ngày", "30 ngày", "Theo quý (Q1-Q4)", "Theo năm (12 tháng)" }
+                ? new object[]
+                {
+                    "7 ngày gần nhất",
+                    "14 ngày gần nhất",
+                    "30 ngày gần nhất",
+                    "Từng ngày trong tháng",
+                    "Từng tháng trong năm",
+                    "Từng quý trong năm",
+                    "Từng năm"
+                }
                 : new object[] { "7 ngày", "14 ngày", "30 ngày" });
             _cboDashDays.SelectedIndex = Math.Min(prevIdx, _cboDashDays.Items.Count - 1);
             _isPopulatingDashPeriods = false;
         }
+        UpdateDashPeriodSubSelectors();
         RefreshDashboardMetrics();
+    }
+
+    private void UpdateDashPeriodSubSelectors()
+    {
+        bool isSuperAdmin = IsSuperAdminRole(UserSession.Role);
+        int idx = _cboDashDays?.SelectedIndex ?? 0;
+        if (_cboDashMonth != null)
+            _cboDashMonth.Visible = isSuperAdmin && idx == 3;
+        if (_cboDashYear != null)
+            _cboDashYear.Visible = isSuperAdmin && idx is 3 or 4 or 5;
     }
 
     private void OpenRevenueReportDialog()
@@ -519,12 +604,21 @@ public partial class MainForm : Form
 
             int selIdx = _cboDashDays?.SelectedIndex ?? 0;
             int days = selIdx switch { 1 => 14, 2 => 30, _ => 7 };
-            string groupBy = (isSuperAdmin && selIdx == 3) ? "quarter"
-                           : (isSuperAdmin && selIdx == 4) ? "month"
-                           : "day";
-            int? targetYear = groupBy == "day" ? null : DateTime.Today.Year;
+            string groupBy = !isSuperAdmin ? "day" : selIdx switch
+            {
+                3 => "daily_in_month",
+                4 => "month",
+                5 => "quarter",
+                6 => "year",
+                _ => "day"
+            };
+            int? targetYear = groupBy == "day" ? null
+                : (int.TryParse(_cboDashYear?.SelectedItem?.ToString(), out int parsedY) ? parsedY : DateTime.Today.Year);
+            int? targetMonth = groupBy == "daily_in_month"
+                ? Math.Clamp((_cboDashMonth?.SelectedIndex ?? (DateTime.Today.Month - 1)) + 1, 1, 12)
+                : null;
 
-            var overview = await PosApiService.GetDashboardOverviewAsync(reqBranchId, days, groupBy, targetYear);
+            var overview = await PosApiService.GetDashboardOverviewAsync(reqBranchId, days, groupBy, targetYear, targetMonth);
             if (IsDisposed || Disposing) return;
 
             _dashboardOverview = overview;
@@ -613,7 +707,9 @@ public partial class MainForm : Form
         {
             _cardRevenue.Title = overview.TotalBranches > 1 ? "DOANH THU TOÀN HỆ THỐNG" : "DOANH THU CHI NHÁNH";
             _cardRevenue.Value = $"{overview.TotalRevenue:N0} đ";
-            _cardRevenue.TrendText = overview.ScopeLabel;
+            _cardRevenue.TrendText = string.IsNullOrWhiteSpace(overview.PeriodLabel)
+                ? overview.ScopeLabel
+                : $"{overview.ScopeLabel} • {overview.PeriodLabel}";
             _cardRevenue.Icon = IconChar.Coins;
         }
 
@@ -621,8 +717,10 @@ public partial class MainForm : Form
         {
             _lblChartTitle.Text = overview.GroupBy switch
             {
-                "quarter" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO QUÝ (NĂM {overview.Year})",
-                "month" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NĂM {overview.Year} (12 THÁNG)",
+                "daily_in_month" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & LẤP ĐẦY TỪNG NGÀY (THÁNG {overview.Month:00}/{overview.Year})",
+                "month" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & LẤP ĐẦY TỪNG THÁNG (NĂM {overview.Year})",
+                "quarter" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & LẤP ĐẦY TỪNG QUÝ (NĂM {overview.Year})",
+                "year" => $"📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & LẤP ĐẦY TỪNG NĂM ({overview.PeriodLabel})",
                 _ => "📊 BIỂU ĐỒ CỘT - ĐƯỜNG: DOANH THU & TỶ LỆ LẤP ĐẦY THEO NGÀY"
             };
         }

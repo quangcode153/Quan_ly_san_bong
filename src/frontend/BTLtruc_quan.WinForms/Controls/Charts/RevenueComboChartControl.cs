@@ -10,18 +10,72 @@ namespace BTLtruc_quan.WinForms.Controls.Charts;
 public class RevenueComboChartControl : Control
 {
     private List<DashboardTrendPointDto> _points = new();
+    private readonly ToolTip _toolTip = new() { InitialDelay = 120, ReshowDelay = 60, AutoPopDelay = 8000 };
+    private int _hoveredIndex = -1;
+    private Rectangle _lastPlot;
 
     public RevenueComboChartControl()
     {
         DoubleBuffered = true;
         BackColor = Color.White;
         ResizeRedraw = true;
+        MouseMove += OnChartMouseMove;
+        MouseLeave += (_, _) =>
+        {
+            if (_hoveredIndex != -1)
+            {
+                _hoveredIndex = -1;
+                _toolTip.Hide(this);
+                Invalidate();
+            }
+        };
     }
 
     public void SetData(List<DashboardTrendPointDto>? points)
     {
         _points = points ?? new List<DashboardTrendPointDto>();
+        _hoveredIndex = -1;
+        _toolTip.Hide(this);
         Invalidate();
+    }
+
+    private static string FormatCompactRevenue(decimal value)
+    {
+        if (value >= 1_000_000_000m) return $"{value / 1_000_000_000m:0.##}B";
+        if (value >= 1_000_000m) return $"{value / 1_000_000m:0.#}M";
+        if (value >= 1_000m) return $"{value / 1_000m:0}k";
+        return "0";
+    }
+
+    private void OnChartMouseMove(object? sender, MouseEventArgs e)
+    {
+        if (_points.Count == 0 || _lastPlot.Width <= 0 || !_lastPlot.Contains(e.Location))
+        {
+            if (_hoveredIndex != -1)
+            {
+                _hoveredIndex = -1;
+                _toolTip.Hide(this);
+                Invalidate();
+            }
+            return;
+        }
+
+        float slotW = _lastPlot.Width / (float)_points.Count;
+        int idx = Math.Clamp((int)((e.X - _lastPlot.Left) / slotW), 0, _points.Count - 1);
+        if (idx != _hoveredIndex)
+        {
+            _hoveredIndex = idx;
+            var pt = _points[idx];
+            string tip = $"{pt.Label}\nDoanh thu: {pt.Revenue:N0} đ\nSố đơn: {pt.BookingCount:N0}\nLấp đầy: {pt.OccupancyPercent:0.#}%";
+            _toolTip.Show(tip, this, e.X + 14, Math.Max(8, e.Y - 48));
+            Invalidate();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _toolTip.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -45,10 +99,11 @@ public class RevenueComboChartControl : Control
 
         int padLeft = 68;
         int padRight = 52;
-        int padTop = 36;
+        int padTop = 38;
         int padBottom = 34;
 
         var plot = new Rectangle(padLeft, padTop, Math.Max(80, Width - padLeft - padRight), Math.Max(60, Height - padTop - padBottom));
+        _lastPlot = plot;
 
         // Legend
         using var legendFont = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold);
@@ -61,7 +116,7 @@ public class RevenueComboChartControl : Control
         g.DrawString("Tỷ lệ lấp đầy (%)", legendFont, textBrush, plot.Left + 160, 9);
 
         decimal rawMaxRev = _points.Max(p => p.Revenue);
-        decimal maxRev = rawMaxRev <= 0 ? 1_000_000m : Math.Ceiling(rawMaxRev * 1.15m / 100_000m) * 100_000m;
+        decimal maxRev = rawMaxRev <= 0 ? 1_000_000m : Math.Ceiling(rawMaxRev * 1.18m / 100_000m) * 100_000m;
 
         using var gridPen = new Pen(Color.FromArgb(226, 232, 240), 1f) { DashStyle = DashStyle.Dot };
         using var axisFont = new Font("Segoe UI", 8f);
@@ -74,9 +129,7 @@ public class RevenueComboChartControl : Control
             g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
 
             decimal revTick = maxRev * i / gridSteps;
-            string revLabel = revTick >= 1_000_000m
-                ? $"{revTick / 1_000_000m:0.#}M"
-                : revTick >= 1000m ? $"{revTick / 1000m:0}k" : "0";
+            string revLabel = FormatCompactRevenue(revTick);
             var sfRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
             g.DrawString(revLabel, axisFont, axisBrush, new RectangleF(4, y - 10, padLeft - 10, 20), sfRight);
 
@@ -90,33 +143,45 @@ public class RevenueComboChartControl : Control
 
         int count = _points.Count;
         float slotWidth = plot.Width / (float)count;
-        float barWidth = Math.Min(36f, Math.Max(12f, slotWidth * 0.48f));
+        float barWidth = Math.Min(42f, Math.Max(8f, slotWidth * 0.52f));
         var linePoints = new List<PointF>(count);
+        var barTops = new float[count];
 
         using var valFont = new Font("Segoe UI Semibold", 7.8f, FontStyle.Bold);
+        using var revValBrush = new SolidBrush(UITheme.PrimaryDark);
         using var xBrush = new SolidBrush(UITheme.TextPrimary);
+        using var hoverBg = new SolidBrush(Color.FromArgb(24, 16, 185, 129));
         var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+
+        int labelStep = count > 20 ? 2 : 1;
 
         for (int i = 0; i < count; i++)
         {
             var pt = _points[i];
             float cx = plot.Left + slotWidth * (i + 0.5f);
 
+            if (i == _hoveredIndex)
+            {
+                g.FillRectangle(hoverBg, plot.Left + slotWidth * i, plot.Top, slotWidth, plot.Height);
+            }
+
             // Cột Doanh thu
             float barRatio = maxRev > 0 ? (float)(pt.Revenue / maxRev) : 0f;
-            float barH = Math.Max(2f, plot.Height * Math.Clamp(barRatio, 0f, 1f));
+            float barH = pt.Revenue > 0 ? Math.Max(3f, plot.Height * Math.Clamp(barRatio, 0f, 1f)) : 2f;
             var barRect = new RectangleF(cx - barWidth / 2f, plot.Bottom - barH, barWidth, barH);
+            barTops[i] = barRect.Top;
             using var barGrad = new LinearGradientBrush(
                 barRect,
-                ColorTranslator.FromHtml("#34D399"),
+                i == _hoveredIndex ? ColorTranslator.FromHtml("#10B981") : ColorTranslator.FromHtml("#34D399"),
                 UITheme.PrimaryDark,
                 LinearGradientMode.Vertical);
             g.FillRectangle(barGrad, barRect);
 
-            // Nhãn X
-            if (count <= 14 || i % 2 == 0 || i == count - 1)
+            // Nhãn X (tránh dính nhãn áp cuối và cuối khi số cột > 20)
+            bool showLabel = labelStep == 1 || i == count - 1 || (i % labelStep == 0 && i < count - 2);
+            if (showLabel)
             {
-                g.DrawString(pt.Label, axisFont, xBrush, new RectangleF(cx - 26, plot.Bottom + 4, 52, 22), sfCenter);
+                g.DrawString(pt.Label, axisFont, xBrush, new RectangleF(cx - 28, plot.Bottom + 4, 56, 22), sfCenter);
             }
 
             // Điểm Đường Lấp đầy (%)
@@ -134,14 +199,29 @@ public class RevenueComboChartControl : Control
         for (int i = 0; i < linePoints.Count; i++)
         {
             var lp = linePoints[i];
-            g.FillEllipse(Brushes.White, lp.X - 4.5f, lp.Y - 4.5f, 9f, 9f);
+            var pt = _points[i];
+            float dotR = i == _hoveredIndex ? 5.5f : 4.5f;
+            g.FillEllipse(Brushes.White, lp.X - dotR, lp.Y - dotR, dotR * 2f, dotR * 2f);
             using var dotPen = new Pen(ColorTranslator.FromHtml("#2563EB"), 2.2f);
-            g.DrawEllipse(dotPen, lp.X - 4.5f, lp.Y - 4.5f, 9f, 9f);
+            g.DrawEllipse(dotPen, lp.X - dotR, lp.Y - dotR, dotR * 2f, dotR * 2f);
 
-            if (count <= 14 || i % 2 == 0 || i == count - 1)
+            bool showLabel = labelStep == 1 || i == count - 1 || (i % labelStep == 0 && i < count - 2);
+            if (showLabel && (pt.OccupancyPercent > 0 || i == _hoveredIndex || count <= 14))
             {
-                g.DrawString($"{_points[i].OccupancyPercent:0.#}%", valFont, lineColorBrush,
-                    new RectangleF(lp.X - 24, Math.Max(plot.Top - 2, lp.Y - 20), 48, 16), sfCenter);
+                float pctY = Math.Max(plot.Top - 4, lp.Y - 19);
+                g.DrawString($"{pt.OccupancyPercent:0.#}%", valFont, lineColorBrush,
+                    new RectangleF(lp.X - 24, pctY, 48, 16), sfCenter);
+            }
+
+            // Hiện doanh thu gọn ngay trên đỉnh cột khi <= 12 cột và không trùng nhãn %
+            if (count <= 12 && pt.Revenue > 0)
+            {
+                float revY = Math.Max(plot.Top - 16, barTops[i] - 18);
+                if (Math.Abs(revY - (lp.Y - 19)) >= 14f)
+                {
+                    g.DrawString(FormatCompactRevenue(pt.Revenue), valFont, revValBrush,
+                        new RectangleF(lp.X - 28, revY, 56, 15), sfCenter);
+                }
             }
         }
     }

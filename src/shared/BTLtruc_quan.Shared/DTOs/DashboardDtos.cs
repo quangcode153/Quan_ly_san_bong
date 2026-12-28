@@ -37,6 +37,8 @@ public class DashboardOverviewDto
     public List<DashboardTrendPointDto> DailyTrend { get; set; } = new();
     public string GroupBy { get; set; } = "day";
     public int Year { get; set; }
+    public int Month { get; set; }
+    public string PeriodLabel { get; set; } = string.Empty;
 }
 
 public class RevenueReportBranchRowDto
