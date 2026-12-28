@@ -18,7 +18,7 @@ public class AuthApiService : BaseApiClient
         {
             var branchId = (int)(response.User?.BranchId ?? 1);
             var branchName = response.User?.BranchName ?? "SportChain - Chi nhánh Quận 7";
-            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName);
+            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName, response.User?.Phone ?? string.Empty);
             UserSession.RefreshToken = response.RefreshToken;
         }
         return response!;
@@ -34,7 +34,7 @@ public class AuthApiService : BaseApiClient
         {
             var branchId = (int)(response.User?.BranchId ?? 1);
             var branchName = response.User?.BranchName ?? "Cụm Sân Thể Thao Cầu Giấy";
-            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName);
+            UserSession.SetSession(response.Token, response.UserId, response.Username, response.FullName, response.RoleName, branchId, branchName, response.User?.Phone ?? string.Empty);
             UserSession.RefreshToken = response.RefreshToken;
         }
         return response!;

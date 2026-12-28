@@ -208,7 +208,7 @@ public class BookingService : IBookingService
             HoldExpiresAt = DateTime.UtcNow.AddMinutes(HoldMinutes),
             QrSecret = Guid.NewGuid().ToString("N"),
             CreatedByUserId = createdByUserId > 0 ? createdByUserId : customer.Id,
-            Note = request.Notes,
+            Note = BuildNoteWithContact(request.CustomerName, request.CustomerPhone, customer.FullName, customer.Phone, request.Notes),
             Slots = bookingSlots
         };
 
@@ -612,13 +612,15 @@ public class BookingService : IBookingService
             _ => "⏳ Chưa thanh toán"
         };
 
+        var (contactName, contactPhone, cleanNotes) = ResolveContactInfo(booking);
+
         return new BookingDto
         {
             Id = (int)booking.Id,
             BookingCode = booking.Code,
             CustomerId = (int)booking.CustomerId,
-            CustomerName = booking.Customer?.FullName ?? string.Empty,
-            CustomerPhone = booking.Customer?.Phone ?? string.Empty,
+            CustomerName = contactName,
+            CustomerPhone = contactPhone,
             BranchId = (int)booking.BranchId,
             BranchName = booking.Branch?.Name ?? string.Empty,
             TotalAmount = booking.TotalAmount,
@@ -633,7 +635,7 @@ public class BookingService : IBookingService
             },
             PaymentMethod = resolvedMethod,
             PaymentMethodLabel = methodLabel,
-            Notes = booking.Note,
+            Notes = cleanNotes,
             CreatedAt = booking.CreatedAt,
             ExpiresAt = booking.Status == BookingStatus.Holding ? booking.HoldExpiresAt : null,
             Details = booking.Slots
@@ -653,5 +655,67 @@ public class BookingService : IBookingService
                     Price = s.PriceSnapshot
                 }).ToList()
         };
+    }
+
+    private static string? BuildNoteWithContact(
+        string? typedName,
+        string? typedPhone,
+        string? accountName,
+        string? accountPhone,
+        string? rawNotes)
+    {
+        var cleanNotes = string.IsNullOrWhiteSpace(rawNotes) ? null : rawNotes.Trim();
+        var name = typedName?.Trim();
+        var phone = typedPhone?.Trim();
+
+        bool hasCustomName = !string.IsNullOrWhiteSpace(name)
+            && !string.Equals(name, accountName?.Trim(), StringComparison.OrdinalIgnoreCase);
+        bool hasCustomPhone = !string.IsNullOrWhiteSpace(phone)
+            && !string.Equals(phone, accountPhone?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        if (!hasCustomName && !hasCustomPhone)
+            return cleanNotes;
+
+        var safeName = (string.IsNullOrWhiteSpace(name) ? accountName ?? string.Empty : name)
+            .Replace("|", " ")
+            .Replace("]", " ")
+            .Trim();
+        var safePhone = (string.IsNullOrWhiteSpace(phone) ? accountPhone ?? string.Empty : phone)
+            .Replace("|", " ")
+            .Replace("]", " ")
+            .Trim();
+
+        var prefix = $"[LH:{safeName}|{safePhone}]";
+        return string.IsNullOrWhiteSpace(cleanNotes) ? prefix : $"{prefix} {cleanNotes}";
+    }
+
+    /// <summary>
+    /// Lấy tên và số điện thoại liên hệ thực tế của đơn đặt sân (ưu tiên thông tin khách nhập khi đặt).
+    /// </summary>
+    public static (string Name, string Phone, string? CleanNotes) ResolveContactInfo(Booking booking)
+    {
+        var defaultName = booking.Customer?.FullName ?? string.Empty;
+        var defaultPhone = booking.Customer?.Phone ?? string.Empty;
+        var rawNote = booking.Note;
+
+        if (!string.IsNullOrWhiteSpace(rawNote) && rawNote.StartsWith("[LH:", StringComparison.Ordinal))
+        {
+            var closeIdx = rawNote.IndexOf(']');
+            if (closeIdx > 4)
+            {
+                var payload = rawNote.Substring(4, closeIdx - 4);
+                var parts = payload.Split('|', 2);
+                var name = parts.Length > 0 && !string.IsNullOrWhiteSpace(parts[0])
+                    ? parts[0].Trim()
+                    : defaultName;
+                var phone = parts.Length > 1 && !string.IsNullOrWhiteSpace(parts[1])
+                    ? parts[1].Trim()
+                    : defaultPhone;
+                var remaining = rawNote[(closeIdx + 1)..].Trim();
+                return (name, phone, string.IsNullOrWhiteSpace(remaining) ? null : remaining);
+            }
+        }
+
+        return (defaultName, defaultPhone, rawNote);
     }
 }

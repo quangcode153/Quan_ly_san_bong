@@ -10,6 +10,7 @@ public static class UserSession
     public static string? RefreshToken { get; set; }
     public static int? UserId { get; set; }
     public static string FullName { get; set; } = "Huỳnh Tấn Phát";
+    public static string Phone { get; set; } = string.Empty;
     public static string Username { get; set; } = "phat.ht";
     public static string Role { get; set; } = "Staff";
     public static int BranchId { get; set; } = 1;
@@ -52,12 +53,13 @@ public static class UserSession
     /// <summary>
     /// Cập nhật phiên đăng nhập từ kết quả API
     /// </summary>
-    public static void SetSession(string token, int userId, string username, string fullName, string role, int branchId = 1, string branchName = "SportChain - Chi nhánh Quận 7")
+    public static void SetSession(string token, int userId, string username, string fullName, string role, int branchId = 1, string branchName = "SportChain - Chi nhánh Quận 7", string phone = "")
     {
         AccessToken = token;
         UserId = userId;
         Username = username;
         FullName = fullName;
+        Phone = phone;
         Role = role;
         BranchId = branchId;
         BranchName = branchName;
@@ -73,6 +75,7 @@ public static class UserSession
         RefreshToken = null;
         UserId = null;
         FullName = string.Empty;
+        Phone = string.Empty;
         Username = string.Empty;
         Role = string.Empty;
         IsDevMode = false;

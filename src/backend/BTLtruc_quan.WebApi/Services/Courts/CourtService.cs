@@ -120,10 +120,11 @@ public class CourtService : ICourtService
                 else if (slotLookup.TryGetValue((court.Id, slot.Id), out var bookingSlot))
                 {
                     var booking = bookingSlot.Booking;
+                    var (contactName, contactPhone, _) = BTLtruc_quan.WebApi.Services.Bookings.BookingService.ResolveContactInfo(booking);
                     cell.BookingId = (int)booking.Id;
                     cell.BookingCode = booking.Code;
-                    cell.CustomerName = booking.Customer?.FullName;
-                    cell.CustomerPhone = booking.Customer?.Phone;
+                    cell.CustomerName = contactName;
+                    cell.CustomerPhone = contactPhone;
                     cell.State = MapBookingStatusToSlotState(booking.Status);
                 }
 

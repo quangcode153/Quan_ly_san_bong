@@ -109,6 +109,23 @@ public class BookingCreateDialog : Form
         _txtNotes = new TextBox { Font = new Font("Segoe UI", 9.5f), Width = width, Location = new Point(pad, y), PlaceholderText = "Yêu cầu thêm (nếu có)..." };
         y += DpiHelper.Scale(34, factor);
 
+        if (MainForm.IsCustomerRole(UserSession.Role))
+        {
+            _txtCustomerName.Text = UserSession.FullName;
+            _txtCustomerPhone.Text = !string.IsNullOrWhiteSpace(UserSession.Phone) ? UserSession.Phone : UserSession.Username;
+
+            foreach (var tb in new[] { _txtCustomerName, _txtCustomerPhone })
+            {
+                if (!string.IsNullOrWhiteSpace(tb.Text))
+                {
+                    tb.ReadOnly = true;
+                    tb.Enabled = false;
+                    tb.BackColor = Color.FromArgb(241, 245, 249);
+                    tb.ForeColor = Color.FromArgb(100, 116, 139);
+                }
+            }
+        }
+
         _chkPayFull = new CheckBox
         {
             Text = $"Thanh toán đủ 100% tại quầy ({TotalAmount:N0} VNĐ) thay vì cọc VietQR 30%",
