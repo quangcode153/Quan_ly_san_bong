@@ -461,9 +461,7 @@ public partial class MainForm : Form
         dlg.ShowDialog(this);
         if (dlg.HasDataChanged)
         {
-            ApplyCourtMatrixFilter();
-            RefreshDashboardMetrics();
-            _ = LoadBookingsDataAsync();
+            RefreshAfterPosMutation();
         }
     }
 
@@ -474,9 +472,19 @@ public partial class MainForm : Form
         dlg.ShowDialog(this);
         if (dlg.HasDataChanged)
         {
-            ApplyCourtMatrixFilter();
-            RefreshDashboardMetrics();
-            _ = LoadBookingsDataAsync();
+            RefreshAfterPosMutation();
+        }
+    }
+
+    private void RefreshAfterPosMutation()
+    {
+        ApplyCourtMatrixFilter();
+        RefreshDashboardMetrics();
+        _ = LoadDashboardOverviewAsync();
+        _ = LoadBookingsDataAsync();
+        if (_branchManagementView != null)
+        {
+            _ = _branchManagementView.LoadDataAsync();
         }
     }
 
