@@ -781,7 +781,7 @@ public partial class MainForm : Form
         }
         if (_btnNavShop != null)
         {
-            _btnNavShop.Visible = isCustomer || canUsePos;
+            _btnNavShop.Visible = canUsePos;
         }
         if (_btnNavSettings != null)
         {
@@ -797,11 +797,11 @@ public partial class MainForm : Form
         if (_btnQuickCheckIn != null) _btnQuickCheckIn.Visible = canUsePos;
         if (_btnQuickEmergencySwap != null) _btnQuickEmergencySwap.Visible = canUsePos;
         if (_pnlSchedulePosActions != null) _pnlSchedulePosActions.Visible = canUsePos;
-        if (_pnlScheduleCustomerActions != null) _pnlScheduleCustomerActions.Visible = isCustomer;
+        if (_pnlScheduleCustomerActions != null) _pnlScheduleCustomerActions.Visible = false;
         if (_btnBookingsOpenPos != null) _btnBookingsOpenPos.Visible = canUsePos;
         if (_btnBookingsPrintReceipt != null) _btnBookingsPrintReceipt.Visible = canUsePos;
         if (_btnCustomerViewQr != null) _btnCustomerViewQr.Visible = isCustomer;
-        if (_btnCustomerBuyGear != null) _btnCustomerBuyGear.Visible = isCustomer;
+        if (_btnCustomerBuyGear != null) _btnCustomerBuyGear.Visible = false;
 
         if (isCustomer && _currentNavigationIndex == 0)
         {
