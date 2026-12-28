@@ -133,16 +133,26 @@ public class BookingCreateDialog : Form
             AutoSize = true,
             Location = new Point(pad, y)
         };
+        _chkPayFull.CheckedChanged += (_, _) =>
+        {
+            if (_btnCreateBooking == null) return;
+            _btnCreateBooking.Text = _chkPayFull.Checked
+                ? "Tạo đơn (Thanh toán tại quầy)"
+                : "Tạo đơn & Lấy mã Cọc VietQR";
+        };
         y += DpiHelper.Scale(30, factor);
 
         _btnCreateBooking = new ModernButton
         {
-            Text = "  Tạo đơn & Lấy mã Cọc VietQR",
-            IconChar = IconChar.Qrcode,
-            IconColor = Color.White,
+            Text = "Tạo đơn & Lấy mã Cọc VietQR",
+            IconChar = IconChar.None,
+            Image = null,
+            TextImageRelation = TextImageRelation.Overlay,
+            Font = new Font("Segoe UI", Math.Max(10f, 10.5f * factor), FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleCenter,
             BackgroundColor = UITheme.Primary,
             HoverColor = UITheme.PrimaryDark,
-            Size = new Size(width, DpiHelper.Scale(40, factor)),
+            Size = new Size(width, DpiHelper.Scale(42, factor)),
             Location = new Point(pad, y),
             CornerRadius = 8,
             Cursor = Cursors.Hand

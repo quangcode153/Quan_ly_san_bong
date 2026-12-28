@@ -110,8 +110,8 @@ public partial class MainForm : Form
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.2f * factor), FontStyle.Regular),
-            Size = new Size(DpiHelper.Scale(175, factor), DpiHelper.Scale(32, factor)),
-            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(14, factor), 0)
+            Size = new Size(DpiHelper.Scale(150, factor), DpiHelper.Scale(32, factor)),
+            Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(10, factor), 0)
         };
         _cboBookingStatusFilter.Items.AddRange(new object[]
         {
@@ -128,9 +128,9 @@ public partial class MainForm : Form
         _txtSearchBookings = new SearchTextBox
         {
             PlaceholderText = "Tìm theo mã đơn, khách hàng, SĐT...",
-            Size = new Size(DpiHelper.Scale(280, factor), DpiHelper.Scale(34, factor)),
-            MinimumSize = new Size(DpiHelper.Scale(240, factor), DpiHelper.Scale(34, factor)),
-            Margin = new Padding(0, 0, DpiHelper.Scale(14, factor), 0)
+            Size = new Size(DpiHelper.Scale(210, factor), DpiHelper.Scale(34, factor)),
+            MinimumSize = new Size(DpiHelper.Scale(180, factor), DpiHelper.Scale(34, factor)),
+            Margin = new Padding(0, 0, DpiHelper.Scale(10, factor), 0)
         };
         _txtSearchBookings.SearchSubmitted += (s, q) => FilterBookingsGrid();
         _txtSearchBookings.TextChanged += (s, e) => FilterBookingsGrid();
@@ -168,10 +168,10 @@ public partial class MainForm : Form
             HoverColor = ColorTranslator.FromHtml("#B45309"),
             ForeColor = Color.White,
             IconColor = Color.White,
-            Size = new Size(DpiHelper.Scale(145, factor), DpiHelper.Scale(36, factor)),
+            Size = new Size(DpiHelper.Scale(132, factor), DpiHelper.Scale(36, factor)),
             CornerRadius = 6,
-            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
-            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            Font = new Font("Segoe UI Semibold", Math.Max(8.2f, 8.8f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
         _btnBookingsConfirmDeposit = btnConfirmDeposit;
@@ -186,10 +186,10 @@ public partial class MainForm : Form
             HoverColor = UITheme.PrimaryDark,
             ForeColor = Color.White,
             IconColor = Color.White,
-            Size = new Size(DpiHelper.Scale(140, factor), DpiHelper.Scale(36, factor)),
+            Size = new Size(DpiHelper.Scale(128, factor), DpiHelper.Scale(36, factor)),
             CornerRadius = 6,
-            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
-            Margin = new Padding(0, 0, DpiHelper.Scale(8, factor), 0),
+            Font = new Font("Segoe UI Semibold", Math.Max(8.2f, 8.8f * factor), FontStyle.Bold),
+            Margin = new Padding(0, 0, DpiHelper.Scale(6, factor), 0),
             UseMnemonic = false
         };
         _btnBookingsOpenPos = btnOpenPos;
@@ -204,9 +204,9 @@ public partial class MainForm : Form
             HoverColor = UITheme.DarkNavy,
             ForeColor = Color.White,
             IconColor = Color.White,
-            Size = new Size(DpiHelper.Scale(150, factor), DpiHelper.Scale(36, factor)),
+            Size = new Size(DpiHelper.Scale(138, factor), DpiHelper.Scale(36, factor)),
             CornerRadius = 6,
-            Font = new Font("Segoe UI Semibold", Math.Max(8.5f, 9.2f * factor), FontStyle.Bold),
+            Font = new Font("Segoe UI Semibold", Math.Max(8.2f, 8.8f * factor), FontStyle.Bold),
             UseMnemonic = false
         };
         _btnBookingsPrintReceipt = btnPrintReceipt;
@@ -314,11 +314,14 @@ public partial class MainForm : Form
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Số Điện Thoại", FillWeight = 16 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Sân Thi Đấu & Khung Giờ", FillWeight = 28 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tổng Tiền", FillWeight = 15 });
-        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đã Cọc (30%)", FillWeight = 15 });
+        _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đã Thu / Cọc", FillWeight = 16 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Còn Lại", FillWeight = 15 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trạng Thái", FillWeight = 22 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Thanh Toán", FillWeight = 18 });
         _dgvBookings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Ngày Đặt", FillWeight = 15 });
+
+        var statusBoldFont = new Font("Segoe UI Semibold", Math.Max(8.5f, 9f * factor), FontStyle.Bold);
+        _dgvBookings.Disposed += (_, _) => statusBoldFont.Dispose();
 
         _dgvBookings.CellFormatting += (s, e) =>
         {
@@ -328,17 +331,17 @@ public partial class MainForm : Form
                 if (val.Contains("thi đấu") || val.Contains("InUse") || val.Contains("Đang đá"))
                 {
                     e.CellStyle!.ForeColor = UITheme.StatusInUse;
-                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                    e.CellStyle!.Font = statusBoldFont;
                 }
                 else if (val.Contains("Đã cọc") || val.Contains("Confirmed"))
                 {
                     e.CellStyle!.ForeColor = UITheme.StatusConfirmed;
-                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                    e.CellStyle!.Font = statusBoldFont;
                 }
-                else if (val.Contains("tất toán") || val.Contains("Completed"))
+                else if (val.Contains("tất toán") || val.Contains("thanh toán đủ") || val.Contains("Completed"))
                 {
                     e.CellStyle!.ForeColor = UITheme.StatusAvailable;
-                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                    e.CellStyle!.Font = statusBoldFont;
                 }
                 else if (val.Contains("hủy") || val.Contains("Cancelled"))
                 {
@@ -347,10 +350,12 @@ public partial class MainForm : Form
                 else if (val.Contains("Chờ cọc") || val.Contains("Holding"))
                 {
                     e.CellStyle!.ForeColor = UITheme.StatusPendingPayment;
-                    e.CellStyle!.Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+                    e.CellStyle!.Font = statusBoldFont;
                 }
             }
         };
+
+        _dgvBookings.SelectionChanged += (_, _) => UpdateBookingsConfirmButtonState();
 
         _dgvBookings.CellDoubleClick += (s, e) =>
         {
@@ -529,7 +534,9 @@ public partial class MainForm : Form
             string statusText = b.BookingStatus switch
             {
                 BookingStatus.Holding => "Chờ cọc",
-                BookingStatus.Confirmed => "Đã cọc 30%",
+                BookingStatus.Confirmed => (b.PaymentStatus == PaymentStatus.FullyPaid || b.DepositAmount >= b.TotalAmount)
+                    ? "Đã thanh toán đủ"
+                    : "Đã cọc 30%",
                 BookingStatus.CheckedIn => "Đang thi đấu",
                 BookingStatus.Completed => "Đã tất toán",
                 BookingStatus.Cancelled => "Đã hủy",
@@ -541,14 +548,17 @@ public partial class MainForm : Form
                 ? b.PaymentMethodLabel
                 : (b.PaymentStatus == PaymentStatus.Unpaid ? "⏳ Chưa thanh toán" : "💵 Tiền mặt");
 
+            decimal paidOrDeposit = b.BookingStatus == BookingStatus.Holding ? 0m : b.DepositAmount;
+            decimal remaining = b.BookingStatus == BookingStatus.Holding ? b.TotalAmount : b.RemainingAmount;
+
             int rowIdx = _dgvBookings.Rows.Add(
                 b.BookingCode,
                 b.CustomerName,
                 b.CustomerPhone,
                 courts,
                 b.TotalAmount.ToString("N0") + " đ",
-                b.DepositAmount.ToString("N0") + " đ",
-                b.RemainingAmount.ToString("N0") + " đ",
+                paidOrDeposit.ToString("N0") + " đ",
+                remaining.ToString("N0") + " đ",
                 statusText,
                 payLabel,
                 b.CreatedAt.ToString("HH:mm - dd/MM")
@@ -562,7 +572,9 @@ public partial class MainForm : Form
         _emptyBookingsState.Visible = !hasData;
 
         decimal totalRevenue = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.TotalAmount);
-        decimal depositCollected = filtered.Where(b => b.BookingStatus != BookingStatus.Cancelled).Sum(b => b.DepositAmount);
+        decimal depositCollected = filtered
+            .Where(b => b.BookingStatus != BookingStatus.Cancelled && b.BookingStatus != BookingStatus.Holding)
+            .Sum(b => b.DepositAmount);
         if (isCustomer)
         {
             _lblBookingsSummary.Text = $"📜 Lịch sử của bạn: {filtered.Count} đơn đặt  •  Tổng giá trị: {totalRevenue:N0} VNĐ  •  Đã cọc: {depositCollected:N0} VNĐ";
@@ -575,6 +587,19 @@ public partial class MainForm : Form
                 : string.Empty;
             _lblBookingsSummary.Text = $"Tổng số: {filtered.Count} đơn đặt  •  Tổng giá trị ca sân: {totalRevenue:N0} VNĐ  •  Tiền cọc đã thu: {depositCollected:N0} VNĐ{antiSpamWarning}";
         }
+        UpdateBookingsConfirmButtonState();
+    }
+
+    private void UpdateBookingsConfirmButtonState()
+    {
+        if (_btnBookingsConfirmDeposit == null || _dgvBookings == null) return;
+        BookingDto? selected = null;
+        if (_dgvBookings.SelectedRows.Count > 0)
+            selected = _dgvBookings.SelectedRows[0].Tag as BookingDto;
+        else if (_dgvBookings.CurrentRow != null)
+            selected = _dgvBookings.CurrentRow.Tag as BookingDto;
+
+        _btnBookingsConfirmDeposit.Enabled = selected != null && selected.BookingStatus == BookingStatus.Holding;
     }
 
     private async Task ConfirmSelectedBookingDepositAsync()
