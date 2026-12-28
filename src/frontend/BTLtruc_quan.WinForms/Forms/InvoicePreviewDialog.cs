@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Drawing.Printing;
+using System.Text;
 using BTLtruc_quan.Shared.DTOs;
 using BTLtruc_quan.WinForms.Controls.Buttons;
 using BTLtruc_quan.WinForms.Controls.Common;
@@ -246,21 +249,17 @@ public class InvoicePreviewDialog : Form
 
         var btnPrint = new ModernButton
         {
-            Text = "In Phiếu Thu",
-            IconChar = IconChar.Print,
+            Text = "In Phiếu Thu (PDF)",
+            IconChar = IconChar.FilePdf,
             BackgroundColor = UITheme.Primary,
             HoverColor = UITheme.PrimaryDark,
             ForeColor = Color.White,
             IconColor = Color.White,
-            Size = new Size(DpiHelper.Scale(140, factor), DpiHelper.Scale(38, factor)),
+            Size = new Size(DpiHelper.Scale(165, factor), DpiHelper.Scale(38, factor)),
             Dock = DockStyle.Right,
             Margin = new Padding(0, 0, DpiHelper.Scale(10, factor), 0)
         };
-        btnPrint.Click += (s, e) =>
-        {
-            MessageBox.Show($"Lệnh in hóa đơn '{_invoice.InvoiceCode}' đã được gửi tới máy in nhiệt POS quầy thu ngân thành công!",
-                "In Hóa Đơn POS", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        };
+        btnPrint.Click += (s, e) => ExportAndOpenPdfReceipt();
 
         var spacer = new Panel { Width = DpiHelper.Scale(10, factor), Dock = DockStyle.Right };
         pnlBottom.Controls.Add(btnPrint);
@@ -275,5 +274,252 @@ public class InvoicePreviewDialog : Form
 
         Controls.Add(pnlMain);
         Controls.Add(pnlBottom);
+    }
+
+    private void ExportAndOpenPdfReceipt()
+    {
+        string? pdfPrinter = PrinterSettings.InstalledPrinters
+            .Cast<string>()
+            .FirstOrDefault(p => p.Contains("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase));
+
+        using var doc = CreateReceiptPrintDocument();
+
+        if (string.IsNullOrWhiteSpace(pdfPrinter))
+        {
+            using var preview = new PrintPreviewDialog { Document = doc, Width = 900, Height = 700 };
+            preview.ShowDialog(this);
+            return;
+        }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Lưu phiếu thu hóa đơn PDF",
+            Filter = "PDF Document (*.pdf)|*.pdf",
+            FileName = $"{_invoice.InvoiceCode}.pdf",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+
+        if (sfd.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(sfd.FileName))
+            return;
+
+        try
+        {
+            if (File.Exists(sfd.FileName))
+            {
+                File.Delete(sfd.FileName);
+            }
+
+            doc.PrinterSettings = new PrinterSettings
+            {
+                PrinterName = pdfPrinter,
+                PrintToFile = true,
+                PrintFileName = sfd.FileName
+            };
+            doc.PrintController = new StandardPrintController();
+            doc.Print();
+
+            MessageBox.Show(
+                $"Đã xuất phiếu thu PDF chuẩn kèm mã QR thành công:\n{sfd.FileName}",
+                "Xuất Phiếu Thu PDF",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+
+            Process.Start(new ProcessStartInfo(sfd.FileName) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Không thể xuất file PDF: {ex.Message}",
+                "Lỗi Xuất PDF",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+    }
+
+    private PrintDocument CreateReceiptPrintDocument()
+    {
+        var doc = new PrintDocument
+        {
+            DocumentName = $"PhieuThu_{_invoice.InvoiceCode}"
+        };
+        doc.DefaultPageSettings.PaperSize = new PaperSize("A4", 827, 1169);
+        doc.DefaultPageSettings.Margins = new Margins(45, 45, 45, 45);
+
+        doc.PrintPage += (_, e) =>
+        {
+            if (e.Graphics == null) return;
+            DrawPdfReceiptPage(e.Graphics, e.MarginBounds);
+            e.HasMorePages = false;
+        };
+        return doc;
+    }
+
+    private string BuildReceiptQrPayload()
+    {
+        string branchName = !string.IsNullOrWhiteSpace(_invoice.BranchName) ? _invoice.BranchName : UserSession.BranchName;
+        var sb = new StringBuilder();
+        sb.AppendLine("SPORTCHAIN VN - PHIEU THU HOA DON");
+        sb.AppendLine($"Ma HD: {_invoice.InvoiceCode}");
+        if (!string.IsNullOrWhiteSpace(_invoice.BookingCode))
+            sb.AppendLine($"Ma don: {_invoice.BookingCode}");
+        sb.AppendLine($"Chi nhanh: {branchName}");
+        sb.AppendLine($"Khach hang: {_invoice.CustomerName} ({_invoice.CustomerPhone})");
+        sb.AppendLine($"Ngay lap: {_invoice.CreatedAt:dd/MM/yyyy HH:mm:ss}");
+        sb.AppendLine($"Hinh thuc: {_invoice.PaymentMethodName}");
+        sb.AppendLine($"Tong HD: {_invoice.TotalAmount:N0} d");
+        if (_invoice.DepositPaid > 0)
+            sb.AppendLine($"Da coc: {_invoice.DepositPaid:N0} d");
+        sb.AppendLine($"Thuc thu: {_invoice.FinalPaid:N0} d");
+        sb.AppendLine($"Thu ngan: {_invoice.CashierName}");
+
+        if (_invoice.ServiceDetails != null && _invoice.ServiceDetails.Count > 0)
+        {
+            sb.Append("Dich vu: ");
+            sb.Append(string.Join(", ", _invoice.ServiceDetails.Select(x => $"{x.ServiceItemName} x{x.Quantity}")));
+        }
+
+        return sb.ToString().Trim();
+    }
+
+    private void DrawPdfReceiptPage(Graphics g, Rectangle bounds)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        using var fBrand = new Font("Segoe UI", 15f, FontStyle.Bold);
+        using var fTitle = new Font("Segoe UI", 13f, FontStyle.Bold);
+        using var fSub = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+        using var fBold = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        using var fSmall = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+        using var fTotal = new Font("Segoe UI", 11f, FontStyle.Bold);
+
+        using var brPrimary = new SolidBrush(UITheme.PrimaryDark);
+        using var brText = new SolidBrush(Color.FromArgb(15, 23, 42));
+        using var brMuted = new SolidBrush(Color.FromArgb(71, 85, 105));
+        using var brHeaderBg = new SolidBrush(Color.FromArgb(241, 245, 249));
+        using var penBorder = new Pen(Color.FromArgb(203, 213, 225), 1f);
+        using var penDash = new Pen(Color.FromArgb(148, 163, 184), 1.2f) { DashStyle = DashStyle.Dash };
+
+        int x = bounds.Left;
+        int y = bounds.Top;
+        int w = bounds.Width;
+
+        // QR Code ở góc trên bên phải
+        int qrSize = 115;
+        int qrX = bounds.Right - qrSize;
+        int qrY = y;
+        using var qrBmp = QrCodeHelper.GenerateQrBitmap(BuildReceiptQrPayload(), pixelsPerModule: 6);
+        g.DrawRectangle(penBorder, qrX - 4, qrY - 4, qrSize + 8, qrSize + 8);
+        g.DrawImage(qrBmp, new Rectangle(qrX, qrY, qrSize, qrSize));
+        using var sfCenter = new StringFormat { Alignment = StringAlignment.Center };
+        g.DrawString("Quét QR xem thông tin phiếu", fSmall, brMuted, new RectangleF(qrX - 10, qrY + qrSize + 8, qrSize + 20, 28), sfCenter);
+
+        // Header thương hiệu + chi nhánh
+        string branchName = !string.IsNullOrWhiteSpace(_invoice.BranchName) ? _invoice.BranchName : UserSession.BranchName;
+        string branchPhone = !string.IsNullOrWhiteSpace(_invoice.BranchPhone) ? _invoice.BranchPhone : "1900 8888";
+        string branchAddr = !string.IsNullOrWhiteSpace(_invoice.BranchAddress) ? _invoice.BranchAddress : $"Hệ thống cụm sân {branchName}";
+
+        int headerTextW = w - qrSize - 24;
+        g.DrawString("SPORTCHAIN VN - HỆ THỐNG SÂN THỂ THAO", fBrand, brPrimary, x, y);
+        y += 28;
+        g.DrawString($"Chi nhánh xuất HĐ: {branchName} • Hotline: {branchPhone}", fSub, brMuted, new RectangleF(x, y, headerTextW, 20));
+        y += 18;
+        g.DrawString($"Địa chỉ: {branchAddr}", fSub, brMuted, new RectangleF(x, y, headerTextW, 34));
+        y += 38;
+        g.DrawString("PHIẾU THU HÓA ĐƠN THANH TOÁN POS", fTitle, brText, x, y);
+        y = Math.Max(y + 32, qrY + qrSize + 40);
+
+        g.DrawLine(penDash, x, y, bounds.Right, y);
+        y += 14;
+
+        // Thông tin hóa đơn & khách hàng
+        int col2X = x + w / 2 + 10;
+        g.DrawString($"Mã hóa đơn: {_invoice.InvoiceCode}", fBold, brText, x, y);
+        g.DrawString($"Khách hàng: {_invoice.CustomerName}", fBold, brText, col2X, y);
+        y += 20;
+        g.DrawString($"Mã đơn đặt: {(_invoice.BookingCode ?? "Bán lẻ tại quầy")}", fSub, brText, x, y);
+        g.DrawString($"Số điện thoại: {_invoice.CustomerPhone}", fSub, brText, col2X, y);
+        y += 20;
+        g.DrawString($"Thời gian lập: {_invoice.CreatedAt:HH:mm:ss - dd/MM/yyyy}", fSub, brText, x, y);
+        g.DrawString($"Thu ngân trực: {_invoice.CashierName}", fSub, brText, col2X, y);
+        y += 20;
+        g.DrawString($"Hình thức TT: {_invoice.PaymentMethodName}", fSub, brText, col2X, y);
+        y += 28;
+
+        // Bảng chi tiết dịch vụ
+        int[] colW = { 42, w - 42 - 60 - 45 - 100 - 110, 60, 45, 100, 110 };
+        string[] headers = { "STT", "Khoản mục / Dịch vụ", "ĐVT", "SL", "Đơn giá (đ)", "Thành tiền (đ)" };
+        int rowH = 28;
+
+        g.FillRectangle(brHeaderBg, x, y, w, rowH);
+        g.DrawRectangle(penBorder, x, y, w, rowH);
+
+        using var sfLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+        using var sfRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+        using var sfMid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+
+        int cx = x;
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var fmt = i >= 4 ? sfRight : (i is 0 or 2 or 3 ? sfMid : sfLeft);
+            g.DrawString(headers[i], fBold, brText, new RectangleF(cx + 4, y, colW[i] - 8, rowH), fmt);
+            if (i > 0) g.DrawLine(penBorder, cx, y, cx, y + rowH);
+            cx += colW[i];
+        }
+        y += rowH;
+
+        var rows = new List<string[]>();
+        int stt = 1;
+        if (_invoice.CourtFee > 0)
+        {
+            rows.Add(new[] { stt++.ToString(), $"Tiền thuê sân ({_invoice.BookingCode})", "Ca", "1", _invoice.CourtFee.ToString("N0"), _invoice.CourtFee.ToString("N0") });
+        }
+        if (_invoice.ServiceDetails != null)
+        {
+            foreach (var svc in _invoice.ServiceDetails)
+            {
+                rows.Add(new[] { stt++.ToString(), svc.ServiceItemName, svc.Unit, svc.Quantity.ToString(), svc.UnitPrice.ToString("N0"), svc.TotalPrice.ToString("N0") });
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            g.DrawRectangle(penBorder, x, y, w, rowH);
+            cx = x;
+            for (int i = 0; i < row.Length; i++)
+            {
+                var fmt = i >= 4 ? sfRight : (i is 0 or 2 or 3 ? sfMid : sfLeft);
+                g.DrawString(row[i], fSub, brText, new RectangleF(cx + 4, y, colW[i] - 8, rowH), fmt);
+                if (i > 0) g.DrawLine(penBorder, cx, y, cx, y + rowH);
+                cx += colW[i];
+            }
+            y += rowH;
+        }
+
+        y += 18;
+
+        // Khung tổng kết tài chính
+        int sumH = 152;
+        g.FillRectangle(brHeaderBg, x, y, w, sumH);
+        g.DrawRectangle(penBorder, x, y, w, sumH);
+
+        int sy = y + 12;
+        int sx = x + 14;
+        string modeLabel = string.Equals(_invoice.SaleMode, "Direct", StringComparison.OrdinalIgnoreCase)
+            ? "Bán lẻ trực tiếp tại quầy"
+            : "Tất toán theo Bill đơn sân";
+        string paymentLine = _invoice.PaymentMethod == BTLtruc_quan.Shared.Enums.PaymentMethod.Cash
+            ? $"Hình thức: {_invoice.PaymentMethodName} • Khách đưa: {_invoice.CashGiven:N0} đ • Thối lại: {_invoice.CashReturn:N0} đ"
+            : $"Hình thức: {_invoice.PaymentMethodName} • Đã nhận chuyển khoản / QR: {_invoice.FinalPaid:N0} đ";
+
+        g.DrawString($"Chế độ: {modeLabel}", fSub, brText, sx, sy); sy += 20;
+        g.DrawString($"Tiền thuê sân gốc: {_invoice.CourtFee:N0} đ   •   Dịch vụ sân: {_invoice.ServiceFee:N0} đ   •   Thực phẩm & Dụng cụ: {_invoice.SupplementAmount:N0} đ", fSub, brText, sx, sy); sy += 20;
+        g.DrawString($"Giảm giá / Chiết khấu: -{_invoice.DiscountAmount:N0} đ", fSub, brText, sx, sy); sy += 22;
+        g.DrawString($"TỔNG HÓA ĐƠN: {_invoice.TotalAmount:N0} đ", fTotal, brText, sx, sy); sy += 24;
+        g.DrawString($"Đã nộp cọc trước: -{_invoice.DepositPaid:N0} đ   •   THỰC THU TẠI QUẦY: {_invoice.FinalPaid:N0} đ", fBold, brPrimary, sx, sy); sy += 22;
+        g.DrawString(paymentLine, fSmall, brMuted, sx, sy);
+
+        y += sumH + 26;
+        g.DrawString("Cảm ơn quý khách đã sử dụng dịch vụ tại SportChain VN!", fSmall, brMuted, new RectangleF(x, y, w, 20), sfCenter);
     }
 }
