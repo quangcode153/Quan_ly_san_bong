@@ -80,6 +80,7 @@ public partial class MainForm : Form
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "dd/MM/yyyy",
             Value = DateTime.Today,
+            MinDate = IsCustomerRole(UserSession.Role) ? DateTime.Today : DateTimePicker.MinimumDateTime,
             Font = new Font("Segoe UI", Math.Max(8.5f, 9.5f * factor), FontStyle.Regular),
             Size = new Size(DpiHelper.Scale(125, factor), DpiHelper.Scale(32, factor)),
             Margin = new Padding(0, DpiHelper.Scale(2, factor), DpiHelper.Scale(16, factor), 0)
